@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../store/AppContext';
 import { getTheme } from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WeighingScreen } from '../screens/WeighingScreen/WeighingScreen';
 import { JournalScreen } from '../screens/JournalScreen/JournalScreen';
@@ -37,6 +38,7 @@ const tabIcons: Record<string, { focused: string; unfocused: string }> = {
 const MainTabs: React.FC = () => {
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
 
   return (
     <Tab.Navigator
@@ -53,8 +55,8 @@ const MainTabs: React.FC = () => {
           borderTopColor: theme.border,
           borderTopWidth: 0.5,
           paddingTop: 8,
-          paddingBottom: 8,
-          height: 60,
+          paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 8,
+          height: 60 + Math.max(0, insets.bottom - 20),
         },
         headerShown: false,
       })}

@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "Журнал взвешивания",
+    "name": "NV Взвешивание",
     "slug": "weighing-journal",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/NV_logo_dr_v_ru_w.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash.png",
@@ -20,8 +20,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-      "backgroundColor": "#0B0F1A"
+        "foregroundImage": "./assets/NV_logo_dr_v_ru_w.png",
+        "backgroundColor": "#0B0F1A"
       },
       "package": "com.cargoweight.tracker"
     },
@@ -37,6 +37,12 @@
           ]
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e32c328e-d184-47ac-8bfe-8953290ce1ee"
+      }
+    },
+    "owner": "alex_zuev"
   }
 }

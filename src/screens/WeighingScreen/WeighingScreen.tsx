@@ -5,24 +5,25 @@ import {
   StyleSheet,
   TouchableOpacity,
   Dimensions,
-  SafeAreaView,
   TextInput,
   ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Svg, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { WeighingMode } from '../../domain/entities/Weighing';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const CIRCLE_SIZE = SCREEN_WIDTH * 0.72;
-const RING_THICKNESS = 18;
-const INNER_CIRCLE = CIRCLE_SIZE - RING_THICKNESS;
-const MAX_WEIGHT = 100;
+  const { width: SCREEN_WIDTH } = Dimensions.get('window');
+  const CIRCLE_SIZE = SCREEN_WIDTH * 0.72;
+  const RING_THICKNESS = 18;
+  const INNER_CIRCLE = CIRCLE_SIZE - RING_THICKNESS;
+  const MAX_WEIGHT = 100;
 
-export const WeighingScreen: React.FC = () => {
-  const navigation = useNavigation<any>();
+  export const WeighingScreen: React.FC = () => {
+    const insets = useSafeAreaInsets();
+    const navigation = useNavigation<any>();
   const app = useApp();
   const theme = getTheme(app.isDark);
   const intervalRef = useRef<any>(null);
@@ -119,11 +120,13 @@ export const WeighingScreen: React.FC = () => {
       ? '#22C55E'
       : '#3B82F6';
 
+  const scrollBottomPadding = Math.max(40, insets.bottom + 24);
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View style={styles.safeArea}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPadding }]}
         showsVerticalScrollIndicator
         keyboardShouldPersistTaps="handled"
       >
@@ -189,15 +192,7 @@ export const WeighingScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Stability indicator (скрыт в ручном режиме) */}
-        {!isManual && (
-          <View style={styles.stabilityRow}>
-            <View style={[styles.stabilityDot, { backgroundColor: isStable ? '#22C55E' : '#9CA3AF' }]} />
-            <Text style={[styles.stabilityText, { color: isStable ? '#22C55E' : '#9CA3AF' }]}>
-              {isStable ? 'Стабильно ✓' : 'Измерение...'}
-            </Text>
-          </View>
-        )}
+        {/* Stability indicator */}
 
         {/* Mode buttons */}
         <View style={styles.buttonsRow}>
@@ -298,7 +293,7 @@ export const WeighingScreen: React.FC = () => {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 };
 
@@ -313,7 +308,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 8,
-    paddingBottom: 40,
   },
   topBar: {
     flexDirection: 'row',
@@ -410,22 +404,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#6B7280',
     marginTop: 4,
-  },
-  stabilityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginBottom: 16,
-  },
-  stabilityDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  stabilityText: {
-    fontSize: 14,
-    fontWeight: '600',
   },
   buttonsRow: {
     flexDirection: 'row',

@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { ScaleDevice, MqttConfig } from '../../domain/entities/ScaleDevice';
@@ -18,6 +19,7 @@ export const SettingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
   const s = app.settings;
 
   const [stabilityDelta, setStabilityDelta] = useState(String(s.stabilityDelta));
@@ -77,7 +79,7 @@ export const SettingsScreen: React.FC = () => {
   };
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: theme.bg }]} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView style={[styles.container, { backgroundColor: theme.bg }]} contentContainerStyle={[styles.content, { paddingBottom: Math.max(20, insets.bottom + 20 )}]} showsVerticalScrollIndicator={false}>
       <Text style={[styles.title, { color: theme.text }]}>Настройки</Text>
 
       {app.connectedDevice && (
@@ -247,7 +249,7 @@ const SettingRow: React.FC<{ label: string; theme: any; children: React.ReactNod
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { paddingHorizontal: 20, paddingBottom: 20 },
+  content: { paddingHorizontal: 20 },
   title: { fontSize: 32, fontWeight: '700', letterSpacing: -0.5, marginTop: 8, marginBottom: 16 },
   connectedBar: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 20 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },

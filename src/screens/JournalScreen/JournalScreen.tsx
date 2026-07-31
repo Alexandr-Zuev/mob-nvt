@@ -9,6 +9,7 @@ import {
   TextInput,
 } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { RecordCard } from '../../components/RecordCard';
@@ -22,6 +23,8 @@ export const JournalScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(80, insets.bottom + 40);
   const [records, setRecords] = useState<Weighing[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -107,7 +110,7 @@ export const JournalScreen: React.FC = () => {
       <FlatList
         data={records}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: bottomPadding }]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={theme.accent} />
         }
@@ -128,7 +131,7 @@ export const JournalScreen: React.FC = () => {
       />
 
       {/* Bottom Bar */}
-      <View style={[styles.bottomBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+      <View style={[styles.bottomBar, { backgroundColor: theme.surface, borderTopColor: theme.border, paddingBottom: insets.bottom }]}>
         <View style={styles.statsLeft}>
           <Text style={[styles.statsText, { color: theme.textTertiary }]}>
             Всего: <Text style={{ color: theme.text, fontWeight: '600' }}>{count}</Text>
@@ -177,7 +180,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 80,
   },
   emptyState: {
     alignItems: 'center',

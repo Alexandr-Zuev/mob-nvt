@@ -8,6 +8,7 @@ import {
   TextInput,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme, protocolMeta, modeMeta, statusMeta } from '../../theme';
 import { ProtocolBadge } from '../../components/ProtocolBadge';
@@ -17,6 +18,7 @@ import { formatWeight, formatDateTime } from '../../utils/formatters';
 export const RecordDetailScreen: React.FC<{ route: any; navigation: any }> = ({ route, navigation }) => {
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
   const [record, setRecord] = useState<Weighing | null>(null);
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
@@ -90,7 +92,7 @@ export const RecordDetailScreen: React.FC<{ route: any; navigation: any }> = ({ 
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(40, insets.bottom + 24 )}]}
       showsVerticalScrollIndicator={false}
     >
       {/* Weight Display */}
@@ -262,7 +264,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
   },
   weightSection: {
     marginTop: 12,

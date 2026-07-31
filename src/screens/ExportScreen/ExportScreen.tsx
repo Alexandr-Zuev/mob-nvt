@@ -8,6 +8,7 @@ import {
   Share,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { Weighing } from '../../domain/entities/Weighing';
@@ -19,6 +20,7 @@ type PeriodFilter = 'all' | 'today' | 'month' | 'custom';
 export const ExportScreen: React.FC = () => {
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
   const [format, setFormat] = useState<ExportFormat>('excel');
   const [period, setPeriod] = useState<PeriodFilter>('all');
   const [records, setRecords] = useState<Weighing[]>([]);
@@ -153,7 +155,7 @@ ${app.settings.exportSignature || ''}
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: theme.bg }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(40, insets.bottom + 24 )}]}
       showsVerticalScrollIndicator={false}
     >
       {/* Header */}
@@ -289,7 +291,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
   },
   header: {
     marginTop: 8,

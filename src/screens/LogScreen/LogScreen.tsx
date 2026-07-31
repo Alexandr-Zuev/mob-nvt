@@ -8,6 +8,7 @@ import {
   Share,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { FilterBar, FilterOption } from '../../components/FilterBar';
@@ -20,6 +21,7 @@ const logRepo = new LogRepository();
 export const LogScreen: React.FC = () => {
   const app = useApp();
   const theme = getTheme(app.isDark);
+  const insets = useSafeAreaInsets();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [filterType, setFilterType] = useState<string>('all');
@@ -136,7 +138,7 @@ export const LogScreen: React.FC = () => {
       <FlatList
         data={logs}
         keyExtractor={(item) => String(item.id)}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: Math.max(40, insets.bottom + 24 )}]}
         renderItem={({ item }) => {
           const color = levelColors[item.level] || theme.text;
           const icon = levelIcons[item.level] || 'ℹ️';
@@ -214,7 +216,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
   },
   logCard: {
     padding: 12,
