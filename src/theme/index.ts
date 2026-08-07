@@ -30,8 +30,8 @@ export const darkTheme: ThemeColors = {
 
 export const lightTheme: ThemeColors = {
   bg: '#F0F2F5',
-  surface: '#FFFFFF',
-  surfaceLight: '#F8F9FB',
+  surface: '#F8F9FB',
+  surfaceLight: '#FFFFFF',
   cardBackground: '#FFFFFF',
   text: '#1A1A2E',
   textSecondary: '#6B7280',

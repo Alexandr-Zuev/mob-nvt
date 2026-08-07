@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -54,13 +54,18 @@ export const JournalScreen: React.FC = () => {
     setLoading(false);
   }, [dateFilter, search]);
 
-  useEffect(() => {
+useEffect(() => {
     loadRecords();
   }, [loadRecords]);
 
-  // Автообновление при переходе на вкладку
+  // Автообновление при переходе на вкладку (только если экран уже был смонтирован)
+  const isFirstRender = useRef(true);
   useFocusEffect(
     useCallback(() => {
+      if (isFirstRender.current) {
+        isFirstRender.current = false;
+        return;
+      }
       loadRecords();
     }, [loadRecords])
   );

@@ -4,7 +4,7 @@
     "slug": "weighing-journal",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/NV_logo_dr_v_ru_w.png",
+    "icon": "./assets/logo1.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash.png",
@@ -20,7 +20,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/NV_logo_dr_v_ru_w.png",
+        "foregroundImage": "./assets/logo1.png",
         "backgroundColor": "#0B0F1A"
       },
       "package": "com.cargoweight.tracker"
@@ -35,6 +35,32 @@
           "fonts": [
             "node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf"
           ]
+        }
+      ],
+      "expo-sqlite",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "buildToolsVersion": "35.0.0",
+            "usesPermission": [
+              "android.permission.BLUETOOTH",
+              "android.permission.BLUETOOTH_ADMIN",
+              "android.permission.BLUETOOTH_SCAN",
+              "android.permission.BLUETOOTH_CONNECT",
+              "android.permission.ACCESS_FINE_LOCATION",
+              "android.permission.ACCESS_COARSE_LOCATION"
+            ]
+          },
+          "ios": {
+            "infoPlist": {
+              "NSBluetoothAlwaysUsageDescription": "Приложение использует Bluetooth для подключения к весам.",
+              "NSBluetoothPeripheralUsageDescription": "Приложению нужен Bluetooth для передачи данных с весов.",
+              "NSLocationWhenInUseUsageDescription": "Приложению нужен доступ к геолокации для сканирования BLE-устройств."
+            }
+          }
         }
       ]
     ],

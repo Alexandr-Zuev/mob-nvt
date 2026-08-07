@@ -1,7 +1,6 @@
 import { CargoItem, WeightSummary, DataSourceType, CargoStatus } from '../types';
 import { fetchCargoItems as fetchMockItems } from './mockApi';
 import * as MockBluetoothService from '../services/mockBluetoothService';
-import * as MockWifiService from '../services/mockWifiService';
 
 // Используем мок-сервисы для тестирования
 const useMockServices = true;
@@ -20,21 +19,6 @@ export const fetchCargoItems = async (source: DataSourceType): Promise<CargoItem
       const data = await MockBluetoothService.readWeightData(devices[0].id);
       return data ? [data] : [];
 
-    case 'wifi':
-      await MockWifiService.connectToMqtt();
-      return new Promise((resolve) => {
-        const timeout = setTimeout(() => {
-          MockWifiService.disconnectFromMqtt();
-          resolve([]);
-        }, 5000);
-
-        MockWifiService.onWeightMessage((item) => {
-          clearTimeout(timeout);
-          MockWifiService.disconnectFromMqtt();
-          resolve([item]);
-        });
-      });
-
     default:
       return fetchMockItems();
   }
@@ -48,11 +32,6 @@ export const subscribeToUpdates = (
   switch (source) {
     case 'bluetooth':
       return MockBluetoothService.subscribeToWeightUpdates('ble-1', callback);
-
-    case 'wifi':
-      MockWifiService.connectToMqtt();
-      MockWifiService.onWeightMessage(callback);
-      return () => MockWifiService.disconnectFromMqtt();
 
     default:
       // Для mock данных симулируем обновления

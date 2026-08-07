@@ -13,7 +13,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
-import { ScaleDevice, MqttConfig } from '../../domain/entities/ScaleDevice';
+import { ScaleDevice } from '../../domain/entities/ScaleDevice';
 
 export const SettingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -28,10 +28,6 @@ export const SettingsScreen: React.FC = () => {
   const [bleFilter, setBleFilter] = useState(s.bleFilter);
   const [connectionTimeout, setConnectionTimeout] = useState(String(s.connectionTimeout));
   const [savedDevices, setSavedDevices] = useState<ScaleDevice[]>([]);
-  const [showMqttForm, setShowMqttForm] = useState(false);
-  const [mqttConfig, setMqttConfig] = useState<MqttConfig>({
-    host: '', port: 1883, topic: 'scale/data', username: '', password: '',
-  });
 
   useEffect(() => { loadData(); }, []);
   useEffect(() => {
@@ -62,14 +58,10 @@ export const SettingsScreen: React.FC = () => {
     ]);
   };
 
-  const handleScan = async () => { await app.scanDevices(); setSavedDevices(app.availableDevices); };
-  const handleConnect = async (device: ScaleDevice) => { await app.connectDevice(device); };
-  const handleMqttConnect = async () => {
-    if (!mqttConfig.host) return;
-    const device: ScaleDevice = { id: `mqtt-${mqttConfig.host}:${mqttConfig.port}`, name: `MQTT ${mqttConfig.host}`, type: 'mqtt', isConnected: false, isFavorite: false, config: mqttConfig };
-    await app.saveDevice(device);
-    await app.connectDevice(device);
+  const handleScan = async () => {
+    navigation.navigate('BLEDeviceList');
   };
+  const handleConnect = async (device: ScaleDevice) => { await app.connectDevice(device); };
 
   const rssiColor = (rssi?: number) => {
     if (!rssi) return theme.textTertiary;
@@ -94,7 +86,7 @@ export const SettingsScreen: React.FC = () => {
         <View style={styles.devicesHeader}>
           <Text style={[styles.devicesCount, { color: theme.textSecondary }]}>{savedDevices.length} устройств</Text>
           <TouchableOpacity onPress={handleScan} disabled={app.isScanning} style={[styles.scanBtn, { backgroundColor: theme.accent }]}>
-            <Text style={styles.scanBtnText}>{app.isScanning ? '...' : 'Поиск'}</Text>
+            <Text style={styles.scanBtnText}>{app.isScanning ? '...' : 'Подключить'}</Text>
           </TouchableOpacity>
         </View>
 
@@ -102,9 +94,9 @@ export const SettingsScreen: React.FC = () => {
           <Text style={[styles.emptyText, { color: theme.textTertiary }]}>Нет сохранённых</Text>
         ) : (
           savedDevices.map((device) => (
-            <TouchableOpacity key={device.id} style={[styles.deviceRow, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => handleConnect(device)} activeOpacity={0.7}>
+            <View key={device.id} style={[styles.deviceRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.deviceRowLeft}>
-                <Text style={{ fontSize: 14, marginRight: 10, opacity: 0.5 }}>{device.type === 'ble' ? 'B' : 'W'}</Text>
+                <Text style={{ fontSize: 14, marginRight: 10, opacity: 0.5 }}>B</Text>
                 <View>
                   <Text style={[styles.deviceName, { color: theme.text }]} numberOfLines={1}>{device.name}</Text>
                   <Text style={[styles.deviceId, { color: theme.textTertiary }]} numberOfLines={1}>{device.id}</Text>
@@ -112,49 +104,12 @@ export const SettingsScreen: React.FC = () => {
               </View>
               <View style={styles.deviceRowRight}>
                 {device.rssi !== undefined && <Text style={[styles.rssiText, { color: rssiColor(device.rssi) }]}>{device.rssi}</Text>}
-                <View style={[styles.connectBtn, { backgroundColor: app.connectedDevice?.id === device.id ? theme.success : theme.accent }]}>
-                  <Text style={styles.connectBtnText}>{app.connectedDevice?.id === device.id ? '\u2713' : '\u2192'}</Text>
+                <View style={[styles.connectBtn, { backgroundColor: app.connectedDevice?.id === device.id ? theme.success : theme.border }]}>
+                  <Text style={styles.connectBtnText}>{app.connectedDevice?.id === device.id ? '✓' : '—'}</Text>
                 </View>
               </View>
-            </TouchableOpacity>
+            </View>
           ))
-        )}
-
-        <TouchableOpacity style={styles.mqttToggle} onPress={() => setShowMqttForm(!showMqttForm)}>
-          <Text style={[styles.mqttToggleText, { color: theme.accent }]}>{showMqttForm ? 'Скрыть' : 'Добавить Wi-Fi'}</Text>
-          <Text style={[styles.mqttArrow, { color: theme.textTertiary }]}>{showMqttForm ? '\u2212' : '+'}</Text>
-        </TouchableOpacity>
-
-        {showMqttForm && (
-          <View style={[styles.mqttForm, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Хост</Text>
-              <TextInput style={[styles.fieldInput, { color: theme.text, borderColor: theme.border }]} value={mqttConfig.host} onChangeText={(v) => setMqttConfig({ ...mqttConfig, host: v })} placeholder="192.168.1.100" placeholderTextColor={theme.textTertiary} autoCapitalize="none" />
-            </View>
-            <View style={styles.fieldRow}>
-              <View style={[styles.field, { flex: 1, marginRight: 8 }]}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Порт</Text>
-                <TextInput style={[styles.fieldInput, { color: theme.text, borderColor: theme.border }]} value={String(mqttConfig.port)} onChangeText={(v) => setMqttConfig({ ...mqttConfig, port: parseInt(v) || 1883 })} placeholder="1883" placeholderTextColor={theme.textTertiary} keyboardType="numeric" />
-              </View>
-              <View style={[styles.field, { flex: 2 }]}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Топик</Text>
-                <TextInput style={[styles.fieldInput, { color: theme.text, borderColor: theme.border }]} value={mqttConfig.topic} onChangeText={(v) => setMqttConfig({ ...mqttConfig, topic: v })} placeholder="scale/data" placeholderTextColor={theme.textTertiary} autoCapitalize="none" />
-              </View>
-            </View>
-            <View style={styles.fieldRow}>
-              <View style={[styles.field, { flex: 1, marginRight: 8 }]}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Логин</Text>
-                <TextInput style={[styles.fieldInput, { color: theme.text, borderColor: theme.border }]} value={mqttConfig.username} onChangeText={(v) => setMqttConfig({ ...mqttConfig, username: v })} placeholder="—" placeholderTextColor={theme.textTertiary} autoCapitalize="none" />
-              </View>
-              <View style={[styles.field, { flex: 1 }]}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Пароль</Text>
-                <TextInput style={[styles.fieldInput, { color: theme.text, borderColor: theme.border }]} value={mqttConfig.password} onChangeText={(v) => setMqttConfig({ ...mqttConfig, password: v })} placeholder="—" placeholderTextColor={theme.textTertiary} secureTextEntry autoCapitalize="none" />
-              </View>
-            </View>
-            <TouchableOpacity style={[styles.mqttConnectBtn, { backgroundColor: mqttConfig.host ? theme.accent : theme.border }]} onPress={handleMqttConnect} disabled={!mqttConfig.host}>
-              <Text style={styles.mqttConnectBtnText}>Подключить</Text>
-            </TouchableOpacity>
-          </View>
         )}
       </Section>
 
@@ -224,7 +179,7 @@ export const SettingsScreen: React.FC = () => {
       <Section title="Лог" theme={theme}>
         <TouchableOpacity style={[styles.navBtn, { backgroundColor: theme.surface, borderColor: theme.border }]} onPress={() => navigation.navigate('Log')}>
           <Text style={[styles.navBtnText, { color: theme.text }]}>Открыть лог</Text>
-          <Text style={{ color: theme.textTertiary, fontSize: 16 }}>\u2192</Text>
+          <Text style={{ color: theme.textTertiary, fontSize: 16 }}>{'\u2192'}</Text>
         </TouchableOpacity>
       </Section>
 
@@ -277,16 +232,6 @@ const styles = StyleSheet.create({
   rssiText: { fontSize: 11, fontWeight: '500' },
   connectBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 6 },
   connectBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  mqttToggle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10 },
-  mqttToggleText: { fontSize: 15, fontWeight: '600' },
-  mqttArrow: { fontSize: 20, fontWeight: '300' },
-  mqttForm: { padding: 14, borderRadius: 12, borderWidth: 1, marginTop: 8 },
-  field: { marginBottom: 10 },
-  fieldRow: { flexDirection: 'row' },
-  fieldLabel: { fontSize: 12, fontWeight: '500', marginBottom: 4 },
-  fieldInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
-  mqttConnectBtn: { paddingVertical: 12, borderRadius: 10, alignItems: 'center', marginTop: 4 },
-  mqttConnectBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '600' },
   dangerBtn: { paddingVertical: 12, borderRadius: 10, borderWidth: 1, alignItems: 'center', marginBottom: 6 },
   dangerBtnText: { fontSize: 15, fontWeight: '600' },
   navBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 14, borderRadius: 12, borderWidth: 1 },

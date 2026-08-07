@@ -102,10 +102,10 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
             onPress={() => onSelectDay?.(index)}
             activeOpacity={0.7}
           >
-            <Text style={[styles.dayName, isSelected ? { color: '#5C7CFA' } : { color: '#8892B0' }]}>
+            <Text style={[styles.dayName, isSelected ? { color: '#5C7CFA' } : { color: '#9CA3AF' }]}>
               {dayNames[date.getDay()]}
             </Text>
-            <Text style={[styles.dayDate, isSelected ? { color: '#FFFFFF' } : { color: '#FFFFFF' }, { fontWeight: isSelected ? '700' : '500' }]}>
+            <Text style={[styles.dayDate, isSelected ? { color: '#5C7CFA' } : { color: '#6B7280' }, { fontWeight: isSelected ? '700' : '500' }]}>
               {date.getDate()}
             </Text>
             <View style={styles.dayRing}>
@@ -117,7 +117,7 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
                 active={isSelected}
               />
             </View>
-            <Text style={[styles.dayWeight, { color: '#FFFFFF' }]} numberOfLines={1}>
+            <Text style={[styles.dayWeight, { color: '#6B7280' }]} numberOfLines={1}>
               {day.weight.toFixed(0)}
             </Text>
           </TouchableOpacity>
@@ -138,13 +138,13 @@ const styles = StyleSheet.create({
     width: 56,
     paddingVertical: 6,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: '#E5E7EB',
   },
   dayItemActive: {
-    backgroundColor: 'rgba(92,124,250,0.12)',
-    borderColor: 'rgba(92,124,250,0.3)',
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   dayName: {
     fontSize: 10,

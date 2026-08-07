@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,68 +7,98 @@ import {
   Dimensions,
   TextInput,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Svg, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import { Svg, Circle } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { WeighingMode } from '../../domain/entities/Weighing';
 
-  const { width: SCREEN_WIDTH } = Dimensions.get('window');
-  const CIRCLE_SIZE = SCREEN_WIDTH * 0.72;
-  const RING_THICKNESS = 18;
-  const INNER_CIRCLE = CIRCLE_SIZE - RING_THICKNESS;
-  const MAX_WEIGHT = 100;
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const CIRCLE_SIZE = SCREEN_WIDTH * 0.72;
+const RING_THICKNESS = 18;
+const INNER_CIRCLE = CIRCLE_SIZE - RING_THICKNESS;
 
-  export const WeighingScreen: React.FC = () => {
-    const insets = useSafeAreaInsets();
-    const navigation = useNavigation<any>();
+export const WeighingScreen: React.FC = () => {
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation<any>();
   const app = useApp();
   const theme = getTheme(app.isDark);
   const intervalRef = useRef<any>(null);
 
-  const [cargoName, setCargoName] = useState('');
-  const [sender, setSender] = useState('');
-  const [receiver, setReceiver] = useState('');
-  const [notes, setNotes] = useState('');
   const [savedWeight, setSavedWeight] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isConnected = app.connectionStatus === 'connected';
   const isStable = app.isStable;
   const currentWeight = app.currentWeight || 0;
   const isManual = app.mode === 'manual';
 
-  const canSave = isManual
-    ? (currentWeight > 0 && isConnected)
-    : (currentWeight > 0 && isConnected && isStable);
+  const cargoName = app.cargoName;
+  const sender = app.sender;
+  const receiver = app.receiver;
+  const notes = app.notes;
 
-  const doSave = async () => {
-    if (!canSave || app.isSaving) return;
+  const canSave = isManual
+    ? currentWeight > 0 && isConnected
+    : currentWeight > 0 && isConnected && isStable;
+
+  // Сбрасываем savedWeight при изменении текущего веса
+  useEffect(() => {
+    if (savedWeight !== null && Math.abs(currentWeight - savedWeight) > 0.01) {
+      setSavedWeight(null);
+    }
+  }, [currentWeight]);
+
+  // Refs для стабильного доступа в колбэках
+  const isStableRef = useRef(isStable);
+  useEffect(() => { isStableRef.current = isStable; }, [isStable]);
+  const currentWeightRef = useRef(currentWeight);
+  useEffect(() => { currentWeightRef.current = currentWeight; }, [currentWeight]);
+  const isConnectedRef = useRef(isConnected);
+  useEffect(() => { isConnectedRef.current = isConnected; }, [isConnected]);
+  const isManualRef = useRef(isManual);
+  useEffect(() => { isManualRef.current = isManual; }, [isManual]);
+  const isSavingRef = useRef(app.isSaving);
+  useEffect(() => { isSavingRef.current = app.isSaving; }, [app.isSaving]);
+
+  const doSave = useCallback(async () => {
+    const canSaveNow = isManualRef.current
+      ? currentWeightRef.current > 0 && isConnectedRef.current
+      : currentWeightRef.current > 0 && isConnectedRef.current && isStableRef.current;
+    if (!canSaveNow || isSavingRef.current) return;
+
     const result = await app.saveWeighing({
-      cargoName,
-      sender,
-      receiver,
-      notes,
+      cargoName: app.cargoName,
+      sender: app.sender,
+      receiver: app.receiver,
+      notes: app.notes,
     });
     if (result) {
       setSavedWeight(result.weight);
-      if (app.settings.autoClearFields) {
-        setCargoName('');
-        setSender('');
-        setReceiver('');
-        setNotes('');
-      }
+      setErrorMessage(null);
+    } else {
+      setErrorMessage('Не удалось сохранить вес');
+      setTimeout(() => setErrorMessage(null), 3000);
     }
-  };
+  }, [app]);
 
+  // Интервальный режим — используем refs, не пересоздаём интервал при каждом изменении веса
   useEffect(() => {
     if (app.mode === 'interval' && app.connectionStatus === 'connected') {
       intervalRef.current = setInterval(() => {
-        if (app.isStable && app.currentWeight > 0) {
+        if (isStableRef.current && currentWeightRef.current > 0) {
           doSave();
         }
       }, app.settings.autoSaveInterval * 1000);
+    } else {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
     }
     return () => {
       if (intervalRef.current) {
@@ -76,13 +106,20 @@ import { WeighingMode } from '../../domain/entities/Weighing';
         intervalRef.current = null;
       }
     };
-  }, [app.mode, app.connectionStatus, app.isStable, app.currentWeight, app.settings.autoSaveInterval]);
+  }, [app.mode, app.connectionStatus, app.settings.autoSaveInterval, doSave]);
 
-  useEffect(() => {
-    if (app.mode === 'auto' && app.isStable && app.currentWeight > 0 && !app.isSaving) {
-      doSave();
-    }
-  }, [app.isStable, app.mode]);
+  // Авто-режим — срабатывает только при переходе к стабильности (isStable: false -> true)
+    const wasStableRef = useRef(false);
+    useEffect(() => {
+      const isNowStable = isStableRef.current;
+      const wasStable = wasStableRef.current;
+      wasStableRef.current = isNowStable;
+
+      // Срабатываем только на переходе false -> true
+      if (app.mode === 'auto' && isNowStable && !wasStable && currentWeightRef.current > 0 && !isSavingRef.current) {
+        doSave();
+      }
+    }, [isStable, app.mode, doSave]);
 
   const handleModeChange = (mode: WeighingMode) => {
     app.setMode(mode);
@@ -92,15 +129,8 @@ import { WeighingMode } from '../../domain/entities/Weighing';
     app.disconnectDevice();
   };
 
-  const handleConnect = async () => {
-    const device = {
-      id: 'mock-scale-001',
-      name: 'Весы (Симуляция)',
-      type: 'ble' as const,
-      isConnected: false,
-      isFavorite: false,
-    };
-    await app.connectDevice(device);
+  const handleConnect = () => {
+    navigation.navigate('Settings');
   };
 
   const saveBtnLabel = !isConnected
@@ -109,21 +139,23 @@ import { WeighingMode } from '../../domain/entities/Weighing';
       ? (isManual ? 'Ожидание данных...' : 'Ожидание стабилизации...')
       : 'Сохранить вес';
 
-  const percentage = Math.min((currentWeight / MAX_WEIGHT) * 100, 100);
   const radius = CIRCLE_SIZE / 2 - RING_THICKNESS / 2;
-  const circumference = 2 * Math.PI * radius;
 
-  // Цвет кольца: серый (не подключено), синий (подключено, нестабильно), зелёный (стабильно)
+  // Цвет кольца
   const ringColor = !isConnected
-    ? '#9CA3AF'
+    ? theme.textTertiary
     : isStable
-      ? '#22C55E'
-      : '#3B82F6';
+      ? theme.success
+      : theme.accent;
 
   const scrollBottomPadding = Math.max(40, insets.bottom + 24);
 
   return (
-    <View style={styles.safeArea}>
+    <KeyboardAvoidingView
+      style={[styles.safeArea, { backgroundColor: theme.bg }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+    >
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: scrollBottomPadding }]}
@@ -132,30 +164,32 @@ import { WeighingMode } from '../../domain/entities/Weighing';
       >
         {/* Top bar */}
         <View style={styles.topBar}>
-          <Text style={styles.title}>Весы</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Весы</Text>
           <TouchableOpacity onPress={() => navigation.navigate('Settings')}>
-            <Text style={styles.settingsIcon}>⚙</Text>
+            <Text style={[styles.settingsIcon, { color: theme.textSecondary }]}>⚙</Text>
           </TouchableOpacity>
         </View>
 
         {/* Connection status */}
-        <View style={styles.connectionRow}>
-          {isConnected ? (
-            <>
-              <View style={styles.connectionIndicator}>
-                <View style={[styles.dot, { backgroundColor: '#22C55E' }]} />
-                <Text style={styles.connectionText}>
-                  Подключено: {app.connectedDevice?.name || 'Весы'}
-                </Text>
-              </View>
-              <TouchableOpacity onPress={handleDisconnect} style={styles.disconnectBtn}>
-                <Text style={styles.disconnectText}>Выкл</Text>
+        <View style={[styles.connectionRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          {errorMessage ? (
+            <View style={[styles.errorMessage, { backgroundColor: theme.error + '15', borderColor: theme.error + '30' }]}>
+              <Text style={[styles.errorText, { color: theme.error }]}>{errorMessage}</Text>
+            </View>
+          ) : isConnected ? (
+            <View style={styles.connectionIndicator}>
+              <View style={[styles.dot, { backgroundColor: theme.success }]} />
+              <Text style={[styles.connectionText, { color: theme.text }]}>
+                Подключено: {app.connectedDevice?.name || 'Весы'}
+              </Text>
+              <TouchableOpacity onPress={handleDisconnect} style={[styles.disconnectBtn, { backgroundColor: theme.border }]}>
+                <Text style={[styles.disconnectText, { color: theme.text }]}>Выкл</Text>
               </TouchableOpacity>
-            </>
+            </View>
           ) : (
-            <TouchableOpacity onPress={handleConnect} style={styles.connectBtn}>
-              <Text style={styles.connectBtnText}>Подключить весы</Text>
-            </TouchableOpacity>
+            <Text style={[styles.connectionText, { color: theme.textTertiary, textAlign: 'center', width: '100%' }]}>
+              Подключение в настройках
+            </Text>
           )}
         </View>
 
@@ -168,10 +202,10 @@ import { WeighingMode } from '../../domain/entities/Weighing';
               cy={CIRCLE_SIZE / 2}
               r={radius}
               fill="none"
-              stroke="#E5E7EB"
+              stroke={theme.border}
               strokeWidth={RING_THICKNESS}
             />
-            {/* Progress ring — всегда полный круг, цвет зависит от состояния */}
+            {/* Progress ring */}
             <Circle
               cx={CIRCLE_SIZE / 2}
               cy={CIRCLE_SIZE / 2}
@@ -185,38 +219,36 @@ import { WeighingMode } from '../../domain/entities/Weighing';
             />
           </Svg>
           <View style={[styles.weightOverlay, { width: INNER_CIRCLE, height: INNER_CIRCLE }]}>
-            <Text style={styles.weightValue}>
+            <Text style={[styles.weightValue, { color: theme.text }]}>
               {currentWeight.toFixed(1)}
             </Text>
-            <Text style={styles.weightUnit}>kg</Text>
+            <Text style={[styles.weightUnit, { color: theme.textSecondary }]}>kg</Text>
           </View>
         </View>
-
-        {/* Stability indicator */}
 
         {/* Mode buttons */}
         <View style={styles.buttonsRow}>
           <TouchableOpacity
-            style={[styles.modeBtn, app.mode === 'manual' && styles.modeBtnActive]}
+            style={[styles.modeBtn, { backgroundColor: theme.surface, borderColor: theme.border }, app.mode === 'manual' && { backgroundColor: theme.accent, borderColor: theme.accent }]}
             onPress={() => handleModeChange('manual')}
           >
-            <Text style={[styles.modeBtnText, app.mode === 'manual' && styles.modeBtnTextActive]}>
+            <Text style={[styles.modeBtnText, { color: app.mode === 'manual' ? '#FFFFFF' : theme.textSecondary }]}>
               Ручной
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.modeBtn, app.mode === 'auto' && styles.modeBtnActive]}
+            style={[styles.modeBtn, { backgroundColor: theme.surface, borderColor: theme.border }, app.mode === 'auto' && { backgroundColor: theme.accent, borderColor: theme.accent }]}
             onPress={() => handleModeChange('auto')}
           >
-            <Text style={[styles.modeBtnText, app.mode === 'auto' && styles.modeBtnTextActive]}>
+            <Text style={[styles.modeBtnText, { color: app.mode === 'auto' ? '#FFFFFF' : theme.textSecondary }]}>
               Авто
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.modeBtn, app.mode === 'interval' && styles.modeBtnActive]}
+            style={[styles.modeBtn, { backgroundColor: theme.surface, borderColor: theme.border }, app.mode === 'interval' && { backgroundColor: theme.accent, borderColor: theme.accent }]}
             onPress={() => handleModeChange('interval')}
           >
-            <Text style={[styles.modeBtnText, app.mode === 'interval' && styles.modeBtnTextActive]}>
+            <Text style={[styles.modeBtnText, { color: app.mode === 'interval' ? '#FFFFFF' : theme.textSecondary }]}>
               Интервал
             </Text>
           </TouchableOpacity>
@@ -226,8 +258,7 @@ import { WeighingMode } from '../../domain/entities/Weighing';
         <TouchableOpacity
           style={[
             styles.saveBtn,
-            !canSave && styles.saveBtnDisabled,
-            canSave && styles.saveBtnActive,
+            { backgroundColor: canSave ? theme.success : theme.textTertiary },
           ]}
           onPress={doSave}
           disabled={!canSave}
@@ -235,12 +266,12 @@ import { WeighingMode } from '../../domain/entities/Weighing';
           <Text style={styles.saveBtnText}>{saveBtnLabel}</Text>
         </TouchableOpacity>
 
-        {/* Поля данных груза — всегда видны под кнопкой */}
-        <View style={[styles.detailsSection, { borderColor: theme.border }]}>
+        {/* Поля данных груза */}
+        <View style={[styles.detailsSection, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.detailsTitle, { color: theme.text }]}>Данные груза</Text>
 
           {savedWeight !== null && (
-            <View style={[styles.lastSavedInline, { backgroundColor: theme.surface + '50', borderColor: theme.border }]}>
+            <View style={[styles.lastSavedInline, { backgroundColor: theme.surfaceLight, borderColor: theme.border }]}>
               <Text style={[styles.lastSavedInlineText, { color: theme.textSecondary }]}>
                 Последнее сохранение: {savedWeight} кг
               </Text>
@@ -250,57 +281,56 @@ import { WeighingMode } from '../../domain/entities/Weighing';
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Название груза</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+              style={[styles.input, { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border }]}
               value={cargoName}
-              onChangeText={setCargoName}
+              onChangeText={app.setCargoName}
               placeholder="Цемент М500"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
             />
           </View>
 
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Отправитель</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+              style={[styles.input, { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border }]}
               value={sender}
-              onChangeText={setSender}
+              onChangeText={app.setSender}
               placeholder="Иванов"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
             />
           </View>
 
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Получатель</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
+              style={[styles.input, { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border }]}
               value={receiver}
-              onChangeText={setReceiver}
+              onChangeText={app.setReceiver}
               placeholder="Петров"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
             />
           </View>
 
           <View style={styles.inputGroup}>
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Примечания</Text>
             <TextInput
-              style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border, height: 60 }]}
+              style={[styles.input, { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border, height: 60 }]}
               value={notes}
-              onChangeText={setNotes}
+              onChangeText={app.setNotes}
               placeholder="Дополнительная информация"
-              placeholderTextColor={theme.textSecondary}
+              placeholderTextColor={theme.textTertiary}
               multiline
             />
           </View>
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
   },
   scroll: {
     flex: 1,
@@ -319,23 +349,19 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: '700',
-    color: '#1F2937',
     letterSpacing: -0.5,
   },
   settingsIcon: {
     fontSize: 24,
-    color: '#6B7280',
   },
   connectionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#F9FAFB',
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
     marginBottom: 16,
   },
   connectionIndicator: {
@@ -351,21 +377,17 @@ const styles = StyleSheet.create({
   connectionText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1F2937',
   },
   disconnectBtn: {
-    backgroundColor: '#374151',
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 6,
   },
   disconnectText: {
-    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '600',
   },
   connectBtn: {
-    backgroundColor: '#22C55E',
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 10,
@@ -375,11 +397,16 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  weightSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 24,
-    marginBottom: 16,
+  errorMessage: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  errorText: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   circleSection: {
     alignItems: 'center',
@@ -395,14 +422,12 @@ const styles = StyleSheet.create({
   weightValue: {
     fontSize: 64,
     fontWeight: '800',
-    color: '#1F2937',
     letterSpacing: -1,
     lineHeight: 72,
   },
   weightUnit: {
     fontSize: 20,
     fontWeight: '600',
-    color: '#6B7280',
     marginTop: 4,
   },
   buttonsRow: {
@@ -414,30 +439,17 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: '#F3F4F6',
     alignItems: 'center',
-  },
-  modeBtnActive: {
-    backgroundColor: '#3B82F6',
+    borderWidth: 1,
   },
   modeBtnText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#374151',
-  },
-  modeBtnTextActive: {
-    color: '#FFFFFF',
   },
   saveBtn: {
     paddingVertical: 16,
     borderRadius: 12,
     alignItems: 'center',
-  },
-  saveBtnActive: {
-    backgroundColor: '#22C55E',
-  },
-  saveBtnDisabled: {
-    backgroundColor: '#D1D5DB',
   },
   saveBtnText: {
     color: '#FFFFFF',
@@ -480,16 +492,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-  },
-  lastSaved: {
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 10,
-    marginTop: 16,
-    alignItems: 'center',
-  },
-  lastSavedText: {
-    fontSize: 13,
-    fontWeight: '600',
   },
 });

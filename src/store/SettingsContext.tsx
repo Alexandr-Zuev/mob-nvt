@@ -23,11 +23,6 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     unit: 'kg',
     dataSource: 'mock', // По умолчанию используем mock данные
     bluetoothDeviceId: undefined,
-    wifiConfig: {
-      host: 'broker.hivemq.com',
-      port: 1883,
-      topic: 'cargo/weight/data',
-    },
   });
 
   const updateSettings = (newSettings: Partial<AppSettings>) => {

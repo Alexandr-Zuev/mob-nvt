@@ -55,7 +55,7 @@ export const RingProgress: React.FC<RingProgressProps> = ({
           cy={size / 2}
           r={radius}
           fill="none"
-          stroke="rgba(255,255,255,0.06)"
+          stroke="#E5E7EB"
           strokeWidth={thickness}
         />
         {/* Progress arc */}

@@ -28,7 +28,7 @@ export function logReducer(state: LogState, action: LogAction): LogState {
     case 'SET_FILTER_LEVEL':
       return { ...state, filterLevel: action.level };
     case 'SET_FILTER_TYPE':
-      return { ...state, filterType: action.type };
+      return { ...state, filterType: action.filterType };
     case 'CLEAR':
       return { ...state, logs: [] };
     default:

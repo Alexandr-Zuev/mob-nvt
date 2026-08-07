@@ -1,4 +1,4 @@
-import React, {
+﻿import React, {
   createContext,
   useContext,
   useReducer,
@@ -7,6 +7,7 @@ import React, {
   useRef,
   ReactNode,
 } from 'react';
+import { useColorScheme } from 'react-native';
 import { AppSettings, DEFAULT_SETTINGS } from '../domain/entities/AppSettings';
 import { ScaleDevice } from '../domain/entities/ScaleDevice';
 import { Weighing, WeighingMode } from '../domain/entities/Weighing';
@@ -78,7 +79,7 @@ interface AppContextType {
   clearLogs: () => Promise<void>;
   exportLogs: () => Promise<string>;
 
-  isDark: false;
+  isDark: boolean;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -96,20 +97,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const [logState, dispatchLog] = useReducer(logReducer, initialLogState);
 
   const settings = settingsState.settings;
-  const isDark = false;
+  const systemColorScheme = useColorScheme();
+  const isDark =
+    settings.theme === 'dark' ||
+    (settings.theme === 'system' && systemColorScheme === 'dark');
 
   // Stable refs to avoid stale closures in callbacks
-  const connectionStatusRef = useRef<ConnectionStatus>('disconnected');
-  useEffect(() => { connectionStatusRef.current = scaleState.connectionStatus; }, [scaleState.connectionStatus]);
+  const availableDevicesRef = useRef<ScaleDevice[]>([]);
+  useEffect(() => { availableDevicesRef.current = scaleState.availableDevices; }, [scaleState.availableDevices]);
 
   const stabilityDeltaRef = useRef(settings.stabilityDelta);
   const stabilityTimeRef = useRef(settings.stabilityTime);
+  // Реактивные refs - обновляются при изменении настроек
   useEffect(() => { stabilityDeltaRef.current = settings.stabilityDelta; }, [settings.stabilityDelta]);
   useEffect(() => { stabilityTimeRef.current = settings.stabilityTime; }, [settings.stabilityTime]);
 
+  // Refs РґР»СЏ СЃС‚Р°Р±РёР»СЊРЅРѕРіРѕ РґРѕСЃС‚СѓРїР° РІ saveWeighing (РёР·Р±РµРіР°РµРј stale closure)
+  const scaleStateRef = useRef(scaleState);
+  useEffect(() => { scaleStateRef.current = scaleState; }, [scaleState]);
+  const weighingStateRef = useRef(weighingState);
+  useEffect(() => { weighingStateRef.current = weighingState; }, [weighingState]);
+  const settingsRef = useRef(settings);
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
+
   // Weight buffer for stability detection
   const weightBufferRef = useRef<number[]>([]);
-  const stableCounterRef = useRef(0);
+  const stableStartTimeRef = useRef<number | null>(null);
 
   // ====== Load settings ======
   useEffect(() => {
@@ -117,7 +130,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       try {
         const s = await settingsRepo.getAll();
         dispatchSettings({ type: 'SET_SETTINGS', settings: s });
-        await logger.info('system', 'Приложение запущено');
+        await logger.info('system', 'РџСЂРёР»РѕР¶РµРЅРёРµ Р·Р°РїСѓС‰РµРЅРѕ');
         await loadLogs();
       } catch (err) {
         console.error('Failed to load settings:', err);
@@ -139,30 +152,41 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dispatchSettings({ type: 'SET_SETTINGS', settings: fresh });
   }, []);
 
-  // ====== BLE Callbacks Setup ======
+  // ====== BLE Callbacks Setup (РѕРґРёРЅ СЂР°Р· РїСЂРё РјРѕРЅС‚РёСЂРѕРІР°РЅРёРё) ======
   useEffect(() => {
     bleService.setCallbacks({
       onDeviceFound: (device) => {
         const scaleDevice: ScaleDevice = {
           id: device.id,
-          name: device.name || 'Неизвестное устройство',
+          name: device.name || 'РќРµРёР·РІРµСЃС‚РЅРѕРµ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ',
           type: 'ble',
           isConnected: false,
           isFavorite: false,
           rssi: device.rssi || undefined,
         };
-        dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: [...scaleState.availableDevices, scaleDevice] });
+
+        // Р”РµРґСѓРїР»РёРєР°С†РёСЏ: РїСЂРѕРІРµСЂСЏРµРј, РЅРµС‚ Р»Рё СѓР¶Рµ С‚Р°РєРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР°
+        const currentDevices = availableDevicesRef.current;
+        const exists = currentDevices.some((d) => d.id === device.id);
+        if (exists) return;
+
+        const updated = [...currentDevices, scaleDevice];
+        dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: updated });
       },
       onConnected: (device) => {
         const scaleDevice: ScaleDevice = {
-          ...scaleState.connectedDevice!,
+          id: device.id,
+          name: device.name || 'РќРµРёР·РІРµСЃС‚РЅРѕРµ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ',
+          type: 'ble',
           isConnected: true,
+          isFavorite: false,
           lastConnected: Date.now(),
+          rssi: device.rssi || undefined,
         };
         deviceRepo.save(scaleDevice).catch(() => {});
         dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: scaleDevice });
         dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'connected' });
-        logger.info('connection', `Подключено: ${device.name || device.id}`);
+        logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРѕ: ${device.name || device.id}`);
       },
       onDisconnected: (deviceId) => {
         dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: null });
@@ -170,21 +194,21 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: 0 });
         dispatchScale({ type: 'SET_IS_STABLE', stable: false });
         weightBufferRef.current = [];
-        stableCounterRef.current = 0;
-        logger.info('connection', `Отключено: ${deviceId}`);
+        stableStartTimeRef.current = null;
+        logger.info('connection', `РћС‚РєР»СЋС‡РµРЅРѕ: ${deviceId}`);
       },
       onDataReceived: (rawData, _weight) => {
         dispatchScale({ type: 'SET_LAST_RAW_DATA', data: rawData });
 
-        // Пытаемся распарсить вес из сырых данных
+        // РџС‹С‚Р°РµРјСЃСЏ СЂР°СЃРїР°СЂСЃРёС‚СЊ РІРµСЃ РёР· СЃС‹СЂС‹С… РґР°РЅРЅС‹С…
         const parsed = protocolParser.parse(rawData);
         if (parsed.success && parsed.weight !== undefined && parsed.weight > 0) {
           dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: parsed.weight });
 
-          // Stability detection
+          // Stability detection вЂ” СЃС‡РёС‚Р°РµРј СЃРµРєСѓРЅРґС‹ СЃС‚Р°Р±РёР»СЊРЅРѕСЃС‚Рё
           const buffer = weightBufferRef.current;
           buffer.push(parsed.weight);
-          if (buffer.length > 5) buffer.shift();
+          if (buffer.length > 10) buffer.shift();
 
           if (buffer.length >= 3) {
             const min = Math.min(...buffer);
@@ -192,12 +216,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             const delta = max - min;
 
             if (delta <= stabilityDeltaRef.current) {
-              stableCounterRef.current++;
-              if (stableCounterRef.current >= stabilityTimeRef.current) {
+              if (stableStartTimeRef.current === null) {
+                stableStartTimeRef.current = Date.now();
+              }
+              const elapsed = (Date.now() - stableStartTimeRef.current) / 1000;
+              if (elapsed >= stabilityTimeRef.current) {
                 dispatchScale({ type: 'SET_IS_STABLE', stable: true });
               }
             } else {
-              stableCounterRef.current = 0;
+              stableStartTimeRef.current = null;
               dispatchScale({ type: 'SET_IS_STABLE', stable: false });
             }
           }
@@ -208,14 +235,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         logger.error('connection', error);
       },
     });
-  }, [scaleState.availableDevices, scaleState.connectedDevice]);
+
+    // РћС‡РёСЃС‚РєР° РїСЂРё СЂР°Р·РјРѕРЅС‚РёСЂРѕРІР°РЅРёРё
+    return () => {
+      bleService.destroy();
+    };
+  }, []);
 
   // ====== Scan ======
   const scanDevices = useCallback(async (nameFilter?: string) => {
     dispatchScale({ type: 'SET_IS_SCANNING', scanning: true });
     // Clear previous results
     dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: [] });
-    await logger.info('connection', 'Поиск Bluetooth-устройств...');
+    await logger.info('connection', 'РџРѕРёСЃРє Bluetooth-СѓСЃС‚СЂРѕР№СЃС‚РІ...');
 
     const success = await bleService.startScan(nameFilter);
     if (!success) {
@@ -231,23 +263,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const connectDevice = useCallback(async (device: ScaleDevice) => {
     dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'connecting' });
     dispatchScale({ type: 'SET_LAST_ERROR', error: null });
-    await logger.info('connection', `Подключение к ${device.name}...`, undefined, device.id);
+    await logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРёРµ Рє ${device.name}...`, undefined, device.id);
 
-    // Convert ScaleDevice to BLE Device
-    const bleDevice = {
-      id: device.id,
-      name: device.name,
-      rssi: undefined,
-      advertising: undefined,
-      servicesCache: undefined,
-      mtu: undefined,
-      state: 'disconnected' as any,
-    };
+    // Ищем реальное устройство из результатов сканирования (с advertising, rssi)
+    const foundDevice = availableDevicesRef.current.find((d) => d.id === device.id);
+    
+    // Если нашли - передаём реальное устройство, иначе используем переданное
+    const deviceToConnect = foundDevice || device;
 
-    const success = await bleService.connect(bleDevice as any);
+    const success = await bleService.connect(deviceToConnect as any);
     if (!success) {
       dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'error' });
-      dispatchScale({ type: 'SET_LAST_ERROR', error: 'Не удалось подключиться' });
+      dispatchScale({ type: 'SET_LAST_ERROR', error: 'РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕРґРєР»СЋС‡РёС‚СЊСЃСЏ' });
     }
   }, []);
 
@@ -255,18 +282,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const disconnectDevice = useCallback(async () => {
     const device = scaleState.connectedDevice;
     if (device) {
-      await logger.info('connection', `Отключение от ${device.name}`, undefined, device.id);
+      await logger.info('connection', `РћС‚РєР»СЋС‡РµРЅРёРµ РѕС‚ ${device.name}`, undefined, device.id);
       await deviceRepo.updateConnectionStatus(device.id, false).catch(() => {});
     }
     await bleService.disconnect();
     weightBufferRef.current = [];
-    stableCounterRef.current = 0;
+    stableStartTimeRef.current = null;
   }, [scaleState.connectedDevice]);
 
   // ====== Devices ======
   const saveDevice = useCallback(async (device: ScaleDevice) => {
     await deviceRepo.save(device);
-    await logger.info('connection', `Устройство сохранено: ${device.name}`, undefined, device.id);
+    await logger.info('connection', `РЈСЃС‚СЂРѕР№СЃС‚РІРѕ СЃРѕС…СЂР°РЅРµРЅРѕ: ${device.name}`, undefined, device.id);
   }, []);
 
   const getSavedDevices = useCallback(async () => {
@@ -291,7 +318,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, []);
 
   const saveWeighing = useCallback(async (cargoData?: { cargoName?: string; sender?: string; receiver?: string; notes?: string }): Promise<Weighing | null> => {
-    if (scaleState.currentWeight <= 0) {
+    // Снимок состояния НАЧАЛО ФУНКЦИИ — защита от race condition
+    const snapshot = {
+      weight: scaleStateRef.current.currentWeight,
+      rawData: scaleStateRef.current.lastRawData,
+      connectedDevice: scaleStateRef.current.connectedDevice,
+      mode: weighingStateRef.current.mode,
+      cargoName: weighingStateRef.current.currentCargoName,
+      sender: weighingStateRef.current.currentSender,
+      receiver: weighingStateRef.current.currentReceiver,
+      notes: weighingStateRef.current.currentNotes,
+      unit: settingsRef.current.unit,
+    };
+
+    if (snapshot.weight <= 0) {
       await logger.warn('save', 'Попытка сохранить нулевой вес');
       return null;
     }
@@ -299,44 +339,44 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dispatchWeighing({ type: 'SET_IS_SAVING', saving: true });
 
     try {
-      const protocolResult = protocolParser.parse(scaleState.lastRawData);
+      const protocolResult = protocolParser.parse(snapshot.rawData);
       const protocol: 1 | 2 | 3 = (protocolResult.protocol as 1 | 2 | 3) || 1;
 
       const weighing: Weighing = {
         id: generateId(),
-        weight: scaleState.currentWeight,
-        unit: settings.unit,
+        weight: snapshot.weight,
+        unit: snapshot.unit,
         timestamp: Date.now(),
-        mode: weighingState.mode,
-        cargoName: cargoData?.cargoName ?? weighingState.currentCargoName,
-        sender: cargoData?.sender ?? weighingState.currentSender,
-        receiver: cargoData?.receiver ?? weighingState.currentReceiver,
-        notes: cargoData?.notes ?? weighingState.currentNotes,
+        mode: snapshot.mode,
+        cargoName: cargoData?.cargoName ?? snapshot.cargoName,
+        sender: cargoData?.sender ?? snapshot.sender,
+        receiver: cargoData?.receiver ?? snapshot.receiver,
+        notes: cargoData?.notes ?? snapshot.notes,
         protocol,
         status: 'saved',
-        deviceId: scaleState.connectedDevice?.id ?? 'unknown',
-        deviceName: scaleState.connectedDevice?.name ?? 'Неизвестно',
-        rawData: scaleState.lastRawData,
+        deviceId: snapshot.connectedDevice?.id ?? 'unknown',
+        deviceName: snapshot.connectedDevice?.name ?? 'Неизвестно',
+        rawData: snapshot.rawData,
         createdAt: Date.now(),
       };
 
       await weighingRepo.insert(weighing);
-      await logger.info('save', `Сохранено: ${weighing.weight} кг`, undefined, weighing.deviceId);
+      await logger.info('save', `РЎРѕС…СЂР°РЅРµРЅРѕ: ${weighing.weight} РєРі`, undefined, weighing.deviceId);
 
       dispatchWeighing({ type: 'SET_LAST_SAVED', weighing });
 
-      if (settings.autoClearFields) {
+      if (settingsRef.current.autoClearFields) {
         dispatchWeighing({ type: 'CLEAR_FIELDS' });
       }
 
       return weighing;
     } catch (err) {
-      await logger.error('save', 'Ошибка сохранения', String(err));
+      await logger.error('save', 'РћС€РёР±РєР° СЃРѕС…СЂР°РЅРµРЅРёСЏ', String(err));
       return null;
     } finally {
       dispatchWeighing({ type: 'SET_IS_SAVING', saving: false });
     }
-  }, [scaleState, weighingState, settings]);
+  }, []);
 
   const clearFields = useCallback(() => {
     dispatchWeighing({ type: 'CLEAR_FIELDS' });
@@ -348,15 +388,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const getWeighingById = useCallback(async (id: string) => await weighingRepo.getById(id), []);
   const updateWeighing = useCallback(async (w: Weighing) => {
     await weighingRepo.update(w);
-    await logger.info('save', `Запись обновлена: ${w.id}`);
+    await logger.info('save', `Р—Р°РїРёСЃСЊ РѕР±РЅРѕРІР»РµРЅР°: ${w.id}`);
   }, []);
   const deleteWeighing = useCallback(async (id: string) => {
     await weighingRepo.delete(id);
-    await logger.info('save', `Запись удалена: ${id}`);
+    await logger.info('save', `Р—Р°РїРёСЃСЊ СѓРґР°Р»РµРЅР°: ${id}`);
   }, []);
   const deleteAllWeighings = useCallback(async () => {
     await weighingRepo.deleteAll();
-    await logger.warn('save', 'Журнал очищен');
+    await logger.warn('save', 'Р–СѓСЂРЅР°Р» РѕС‡РёС‰РµРЅ');
   }, []);
   const getWeighingCount = useCallback(async () => await weighingRepo.getCount(), []);
   const getTotalWeight = useCallback(async (filters?: { dateFrom?: number; dateTo?: number }) => await weighingRepo.getTotalWeight(filters), []);
@@ -434,3 +474,4 @@ export function useApp(): AppContextType {
   }
   return context;
 }
+

@@ -2,7 +2,7 @@
 export type CargoStatus = 'normal' | 'warning' | 'overload';
 
 // Data source type
-export type DataSourceType = 'mock' | 'bluetooth' | 'wifi';
+export type DataSourceType = 'mock' | 'bluetooth';
 
 // Bluetooth device interface
 export interface BluetoothDevice {
@@ -10,15 +10,6 @@ export interface BluetoothDevice {
   name: string | null;
   rssi: number | null;
   isConnected: boolean;
-}
-
-// WiFi/MQTT connection config
-export interface WifiConnectionConfig {
-  host: string;
-  port: number;
-  topic: string;
-  username?: string;
-  password?: string;
 }
 
 // Cargo item interface
@@ -38,7 +29,6 @@ export interface AppSettings {
   unit: 'kg' | 't';
   dataSource: DataSourceType;
   bluetoothDeviceId?: string;
-  wifiConfig?: WifiConnectionConfig;
 }
 
 // Weight summary interface

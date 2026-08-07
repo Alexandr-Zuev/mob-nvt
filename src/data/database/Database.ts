@@ -1,6 +1,6 @@
 import { Weighing, WeighingMode, WeighingStatus, WeightUnit } from '../../domain/entities/Weighing';
 import { LogEntry, LogLevel, LogType } from '../../domain/entities/LogEntry';
-import { ScaleDevice, DeviceType, MqttConfig } from '../../domain/entities/ScaleDevice';
+import { ScaleDevice, DeviceType } from '../../domain/entities/ScaleDevice';
 import { AppSettings, DEFAULT_SETTINGS } from '../../domain/entities/AppSettings';
 
 // SQLite polyfill for environments without native SQLite
@@ -28,7 +28,7 @@ async function getDb(): Promise<MockDatabase> {
   }
 }
 
-// In-memory fallback
+// In-memory fallback with basic SQL filtering
 function createMemoryDb(): MockDatabase {
   const stores: Record<string, any[]> = {
     weighings: [],
@@ -42,6 +42,109 @@ function createMemoryDb(): MockDatabase {
 
   let logIdCounter = 1;
 
+  function applyWhere(rows: any[], whereClause: string, params: any[]): any[] {
+    if (!whereClause) return rows;
+    // Парсим простые условия вида: column = ?, column >= ?, column <= ?, column LIKE ?
+    const conditions = whereClause.split(' AND ').map((c) => c.trim());
+    return rows.filter((row) => {
+      return conditions.every((cond) => {
+        const match = cond.match(/(\w+)\s*(>=|<=|!=|LIKE|=)\s*\?/i);
+        if (!match) return true;
+        const [, col, op] = match;
+        const val = params.shift();
+        const rowVal = row[col];
+        switch (op.toUpperCase()) {
+          case '=': return rowVal === val;
+          case '!=': return rowVal !== val;
+          case '>=': return rowVal >= val;
+          case '<=': return rowVal <= val;
+          case 'LIKE': {
+            if (typeof rowVal !== 'string') return false;
+            const pattern = String(val).replace(/%/g, '.*');
+            return new RegExp(`^${pattern}$`, 'i').test(rowVal);
+          }
+          default: return true;
+        }
+      });
+    });
+  }
+
+  function applyOrderBy(rows: any[], orderClause: string): any[] {
+    if (!orderClause) return rows;
+    const parts = orderClause.split(',').map((p) => p.trim());
+    const sorted = [...rows];
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const m = parts[i].match(/(\w+)\s*(DESC|ASC)?/i);
+      if (!m) continue;
+      const col = m[1];
+      const dir = m[2]?.toUpperCase() === 'DESC' ? -1 : 1;
+      sorted.sort((a, b) => {
+        if (a[col] < b[col]) return -1 * dir;
+        if (a[col] > b[col]) return 1 * dir;
+        return 0;
+      });
+    }
+    return sorted;
+  }
+
+  function applyLimit(rows: any[], limitClause: string, params: any[]): any[] {
+    if (!limitClause) return rows;
+    const m = limitClause.match(/LIMIT\s+(\?|\d+)/i);
+    if (!m) return rows;
+    const limit = m[1] === '?' ? Number(params.shift()) : parseInt(m[1], 10);
+    return rows.slice(0, limit);
+  }
+
+  function parseSelect(sql: string, params: any[]): any[] {
+    const tableMatch = sql.match(/FROM\s+(\w+)/i);
+    if (!tableMatch) return [];
+    const table = tableMatch[1].toLowerCase();
+
+    let rows: any[] = [];
+    if (table === 'weighings') rows = [...stores.weighings];
+    else if (table === 'logs') rows = [...stores.logs];
+    else if (table === 'devices') rows = [...stores.devices];
+    else if (table === 'settings') rows = [...stores.settings];
+    else return [];
+
+    const whereMatch = sql.match(/WHERE\s+(.+?)(?:\s+ORDER\s+BY|\s+LIMIT|$)/i);
+    if (whereMatch) {
+      const whereClause = whereMatch[1].trim();
+      rows = applyWhere(rows, whereClause, params);
+    }
+
+    const orderMatch = sql.match(/ORDER\s+BY\s+(.+?)(?:\s+LIMIT|$)/i);
+    if (orderMatch) {
+      rows = applyOrderBy(rows, orderMatch[1].trim());
+    }
+
+    const limitMatch = sql.match(/LIMIT\s+(\?|\d+)/i);
+    if (limitMatch) {
+      rows = applyLimit(rows, limitMatch[0], params);
+    }
+
+    // Handle aggregate functions: COUNT(*), COALESCE(SUM(weight), 0)
+    const aggMatch = sql.match(/(COUNT|SUM)\((\w+|\*)\)/i);
+    if (aggMatch) {
+      const func = aggMatch[1].toUpperCase();
+      const col = aggMatch[2];
+      if (func === 'COUNT') {
+        return [{ count: rows.length }];
+      }
+      if (func === 'SUM') {
+        const total = rows.reduce((s, r) => s + (r[col] || 0), 0);
+        return [{ total }];
+      }
+    }
+
+    const isCount = /COUNT\s*\(\*/i.test(sql);
+    if (isCount) {
+      return [{ count: rows.length }];
+    }
+
+    return rows;
+  }
+
   const memoryDb: MockDatabase = {
     execAsync: async (sql: string) => {
       if (sql.includes('CREATE TABLE')) {
@@ -49,18 +152,12 @@ function createMemoryDb(): MockDatabase {
       }
     },
     getAllAsync: async (sql: string, params?: any[]) => {
-      const tableMatch = sql.match(/FROM\s+(\w+)/i);
-      if (!tableMatch) return [];
-      const table = tableMatch[1].toLowerCase();
-
-      if (table === 'weighings') return stores.weighings;
-      if (table === 'logs') return stores.logs;
-      if (table === 'devices') return stores.devices;
-      if (table === 'settings') return stores.settings;
-      return [];
+      const p = params ? [...params] : [];
+      return parseSelect(sql, p);
     },
     getFirstAsync: async (sql: string, params?: any[]) => {
-      const results = await memoryDb.getAllAsync(sql, params);
+      const p = params ? [...params] : [];
+      const results = parseSelect(sql, p);
       return results[0] || null;
     },
     runAsync: async (sql: string, params?: any[]) => {
@@ -103,7 +200,6 @@ function createMemoryDb(): MockDatabase {
           isConnected: params?.[4] === 1,
           isFavorite: params?.[5] === 1,
           lastConnected: params?.[6],
-          config: params?.[7] ? JSON.parse(params?.[7]) : null,
         };
         stores.devices.push(entry);
       } else if (sql.includes('INSERT OR REPLACE INTO settings')) {
@@ -112,6 +208,27 @@ function createMemoryDb(): MockDatabase {
           stores.settings[existing].value = params?.[1];
         } else {
           stores.settings.push({ key: params?.[0], value: String(params?.[1]) });
+        }
+      } else if (sql.includes('UPDATE devices')) {
+        const setMatch = sql.match(/SET\s+(.+?)\s+WHERE/i);
+        const whereMatch = sql.match(/WHERE\s+(.+)$/i);
+        if (setMatch && whereMatch) {
+          const sets = setMatch[1].split(',').map((s) => s.trim().split('='));
+          // Find matching rows
+          const allDevices = stores.devices;
+          allDevices.forEach((device) => {
+            const cond = whereMatch[1].trim().replace(/\?/g, () => String(params?.shift() || ''));
+            const [col, val] = cond.split('=').map((s) => s.trim());
+            if (device[col] === val || device[col] === Number(val)) {
+              sets.forEach(([key, _val]) => {
+                const k = key.trim();
+                const v = params?.shift();
+                if (k === 'isConnected') device[k] = v === 1;
+                else if (k === 'lastConnected') device[k] = v;
+                else device[k] = v;
+              });
+            }
+          });
         }
       } else if (sql.includes('DELETE FROM weighings')) {
         stores.weighings = [];
@@ -176,8 +293,7 @@ async function runMigrations(): Promise<void> {
       rssi INTEGER,
       isConnected INTEGER DEFAULT 0,
       isFavorite INTEGER DEFAULT 0,
-      lastConnected INTEGER,
-      config TEXT
+      lastConnected INTEGER
     );
   `);
 
@@ -434,8 +550,8 @@ export class DeviceRepository {
   async save(device: ScaleDevice): Promise<void> {
     const database = await getDb();
     await database.runAsync(
-      `INSERT OR REPLACE INTO devices (id, name, type, rssi, isConnected, isFavorite, lastConnected, config)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO devices (id, name, type, rssi, isConnected, isFavorite, lastConnected)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         device.id,
         device.name,
@@ -444,7 +560,6 @@ export class DeviceRepository {
         device.isConnected ? 1 : 0,
         device.isFavorite ? 1 : 0,
         device.lastConnected ?? null,
-        device.config ? JSON.stringify(device.config) : null,
       ]
     );
   }
@@ -569,7 +684,6 @@ function mapRowToDevice(row: any): ScaleDevice {
     isConnected: row.isConnected === 1,
     isFavorite: row.isFavorite === 1,
     lastConnected: row.lastConnected ?? undefined,
-    config: row.config ? JSON.parse(row.config) : undefined,
   };
 }
 

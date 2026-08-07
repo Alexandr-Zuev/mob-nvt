@@ -1,10 +1,14 @@
 import { CargoItem, CargoStatus } from '../types';
 
-// Симуляция BLE устройств
-const MOCK_DEVICES = [
-  { id: 'ble-1', name: 'Smart Scale Pro', rssi: -65 },
-  { id: 'ble-2', name: 'Industrial Sensor', rssi: -72 },
+// Симуляция BLE устройств (Peripheral-подобные объекты)
+const MOCK_DEVICES: any[] = [
+  { id: 'ble-1', name: 'ESP32-Scale-Pro', rssi: -65, advertising: {} },
+  { id: 'ble-2', name: 'ESP32-Industrial', rssi: -72, advertising: {} },
+  { id: 'ble-3', name: 'ESP32-Weighing', rssi: -80, advertising: {} },
 ];
+
+const BLE_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const BLE_CHAR_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
 
 // Генерация случайного веса
 const generateRandomWeight = (): number => {
@@ -17,29 +21,101 @@ const determineStatus = (weight: number): CargoStatus => {
   return 'normal';
 };
 
-// Симуляция сканирования
-export const startScan = async (): Promise<void> => {
-  console.log('BLE: Начало сканирования...');
-  await new Promise(resolve => setTimeout(resolve, 2000));
-  console.log('BLE: Найдены устройства:', MOCK_DEVICES);
+// ═══════════════════════════════════════════════════════
+//  Состояние mock-сессии
+// ═══════════════════════════════════════════════════════
+let currentDeviceId: string | null = null;
+let mockSubscriptions: Record<string, ReturnType<typeof setInterval>> = {};
+
+// ═══════════════════════════════════════════════════════
+//  Инициализация
+// ═══════════════════════════════════════════════════════
+
+export const initializeBLE = async (): Promise<void> => {
+  console.log('MOCK: BLE Manager initialized');
 };
 
-// Симуляция подключения
-export const connectToDevice = async (deviceId: string): Promise<boolean> => {
-  console.log(`BLE: Подключение к ${deviceId}...`);
-  await new Promise(resolve => setTimeout(resolve, 1500));
-  console.log(`BLE: Подключено к ${deviceId}`);
+export const enableBluetooth = async (): Promise<boolean> => {
+  console.log('MOCK: Bluetooth включён');
   return true;
 };
 
-// Симуляция чтения данных
+export const checkBluetoothStatus = async (): Promise<boolean> => {
+  console.log('MOCK: Bluetooth включен');
+  return true;
+};
+
+export const getBLEState = async (): Promise<string> => 'on';
+
+// ═══════════════════════════════════════════════════════
+//  Сканирование устройств
+// ═══════════════════════════════════════════════════════
+
+export const startScan = async (
+  _serviceUUIDs: string[] = [],
+  _duration: number = 5
+): Promise<void> => {
+  console.log('MOCK: Сканирование запущено...');
+  // Mock: устройства "находятся" мгновенно
+};
+
+export const stopScan = async (): Promise<void> => {
+  console.log('MOCK: Сканирование остановлено');
+};
+
+/**
+ * Симуляция получения спаренных устройств
+ */
+export const getBondedDevices = async (): Promise<any[]> => {
+  console.log(`MOCK: Найдено спаренных устройств: ${MOCK_DEVICES.length}`);
+  return MOCK_DEVICES;
+};
+
+/**
+ * Подписка на обнаружение устройств (эмуляция события)
+ */
+export const onDeviceDiscover = (
+  callback: (device: any) => void
+): (() => void) => {
+  MOCK_DEVICES.forEach((device) => callback(device));
+  return () => console.log('MOCK: Отписка от discover');
+};
+
+// ═══════════════════════════════════════════════════════
+//  Подключение / отключение
+// ═══════════════════════════════════════════════════════
+
+export const connectToDevice = async (device: any): Promise<boolean> => {
+  console.log(`MOCK: Подключение к ${device.name || device.id}...`);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  currentDeviceId = device.id;
+  console.log(`MOCK: Подключено к ${device.name || device.id}`);
+  return true;
+};
+
+export const disconnectFromDevice = async (deviceId: string): Promise<void> => {
+  console.log(`MOCK: Отключено от ${deviceId}`);
+  if (mockSubscriptions[deviceId]) {
+    clearInterval(mockSubscriptions[deviceId]);
+    delete mockSubscriptions[deviceId];
+  }
+  if (currentDeviceId === deviceId) {
+    currentDeviceId = null;
+  }
+};
+
+// ═══════════════════════════════════════════════════════
+//  Чтение / запись данных
+// ═══════════════════════════════════════════════════════
+
 export const readWeightData = async (deviceId: string): Promise<CargoItem | null> => {
+  const device = MOCK_DEVICES.find((d) => d.id === deviceId);
   const weight = generateRandomWeight();
-  console.log(`BLE: Чтение данных с ${deviceId}... Вес: ${weight} кг`);
+  console.log(`MOCK: Чтение с ${device?.name || deviceId}... Вес: ${weight} кг`);
 
   return {
-    id: `${Date.now()}-ble`,
-    name: `BLE Весы (${MOCK_DEVICES.find(d => d.id === deviceId)?.name || 'Unknown'})`,
+    id: `${Date.now()}-mock-ble`,
+    name: `BLE Весы (${device?.name || deviceId})`,
     weight,
     date: new Date().toISOString(),
     status: determineStatus(weight),
@@ -47,19 +123,26 @@ export const readWeightData = async (deviceId: string): Promise<CargoItem | null
   };
 };
 
-// Симуляция подписки на обновления
+export const writeToDevice = async (
+  _deviceId: string,
+  value: number | string
+): Promise<boolean> => {
+  console.log(`MOCK: Запись на устройство: ${value}`);
+  return true;
+};
+
 export const subscribeToWeightUpdates = (
   deviceId: string,
   onWeightUpdate: (cargoItem: CargoItem) => void
-) => {
-  console.log(`BLE: Подписка на обновления с ${deviceId}`);
+): (() => void) => {
+  console.log(`MOCK: Подписка на обновления с ${deviceId}`);
 
-  // Симуляция периодических обновлений
   const interval = setInterval(() => {
+    const device = MOCK_DEVICES.find((d) => d.id === deviceId);
     const weight = generateRandomWeight();
     const cargoItem: CargoItem = {
-      id: `${Date.now()}-ble`,
-      name: `BLE Весы (${MOCK_DEVICES.find(d => d.id === deviceId)?.name || 'Unknown'})`,
+      id: `${Date.now()}-mock-ble-${deviceId.slice(0, 8)}`,
+      name: `BLE Весы (${device?.name || deviceId})`,
       weight,
       date: new Date().toISOString(),
       status: determineStatus(weight),
@@ -68,22 +151,31 @@ export const subscribeToWeightUpdates = (
     onWeightUpdate(cargoItem);
   }, 3000);
 
-  // Возвращаем функцию для отписки
+  mockSubscriptions[deviceId] = interval;
+
   return () => {
-    console.log(`BLE: Отписка от ${deviceId}`);
+    console.log(`MOCK: Отписка от ${deviceId}`);
     clearInterval(interval);
+    delete mockSubscriptions[deviceId];
   };
 };
 
-// Симуляция проверки статуса Bluetooth
-export const checkBluetoothStatus = async (): Promise<boolean> => {
-  console.log('BLE: Проверка статуса Bluetooth...');
-  await new Promise(resolve => setTimeout(resolve, 500));
-  console.log('BLE: Bluetooth включен');
-  return true;
+// ═══════════════════════════════════════════════════════
+//  Хелперы
+// ═══════════════════════════════════════════════════════
+
+export const getCurrentDevice = () => {
+  if (!currentDeviceId) return null;
+  return MOCK_DEVICES.find((d) => d.id === currentDeviceId) || null;
 };
 
-// Симуляция получения списка устройств
+export const setCurrentDevice = (device: any | null) => {
+  currentDeviceId = device?.id || null;
+};
+
+/**
+ * Alias для совместимости с dataApi
+ */
 export const getConnectedDevices = async () => {
   return MOCK_DEVICES;
 };

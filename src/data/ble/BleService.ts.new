@@ -1,0 +1,448 @@
+﻿import { Platform, PermissionsAndroid, NativeEventEmitter, EmitterSubscription } from 'react-native';
+import BleManager, { Peripheral } from 'react-native-ble-manager';
+import { logger } from '../database/Database';
+
+const bleEmitter = new NativeEventEmitter(BleManager as any);
+
+// в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+//  UUID СЃРµСЂРІРёСЃРѕРІ Рё С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРє (СЃРѕРІРјРµСЃС‚РёРјРѕ СЃ ESP32 / Aranacorp)
+// в•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђв•ђ
+const DEFAULT_SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const DEFAULT_CHAR_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
+
+// РџР°СЂР°РјРµС‚СЂС‹ СЃРєР°РЅРёСЂРѕРІР°РЅРёСЏ
+const SCAN_DURATION_SECONDS = 5;
+
+/**
+ * Р”РµРєРѕРґРёСЂРѕРІР°РЅРёРµ РІРµСЃР° РёР· BLE-РґР°РЅРЅС‹С… (ArrayBuffer / Base64 СЃС‚СЂРѕРєР°)
+ * РћР¶РёРґР°РµС‚СЃСЏ С„РѕСЂРјР°С‚: 4 Р±Р°Р№С‚Р°, float32 LE (РІРµСЃ РІ РєРі)
+ */
+function parseWeightFromBLE(data: any): number {
+  try {
+    if (typeof data === 'number') return Math.round(data * 100) / 100;
+
+    // Р•СЃР»Рё СЌС‚Рѕ СЃС‚СЂРѕРєР° base64 (JSON-РїСЂРµРґСЃС‚Р°РІР»РµРЅРёРµ ArrayBuffer РёР· ble-manager)
+    if (typeof data === 'string') {
+      const bytes = data.split(',').map(Number);
+      if (bytes.length >= 4) {
+        const buffer = new Uint8Array(bytes.slice(0, 4));
+        const floatView = new Float32Array(buffer.buffer);
+        return Math.round(floatView[0] * 100) / 100;
+      }
+      // Р¤РѕР»Р»Р±СЌРє: РїС‹С‚Р°РµРјСЃСЏ РїСЂРѕС‡РёС‚Р°С‚СЊ РєР°Рє С‡РёСЃР»Рѕ
+      const parsed = parseFloat(data);
+      return isNaN(parsed) ? 0 : Math.round(parsed * 100) / 100;
+    }
+
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+export interface BleCallbacks {
+  onDeviceFound: (device: any) => void;
+  onConnected: (device: any) => void;
+  onDisconnected: (deviceId: string) => void;
+  onDataReceived: (rawData: string, weight: number | null) => void;
+  onError: (error: string) => void;
+}
+
+export class BleService {
+  private connectedDevice: Peripheral | null = null;
+  private serviceUUID: string = DEFAULT_SERVICE_UUID;
+  private charUUID: string = DEFAULT_CHAR_UUID;
+  private isScanning: boolean = false;
+  private scanUnsub: EmitterSubscription | null = null;
+  private valueUnsub: EmitterSubscription | null = null;
+
+  // Callbacks
+  private callbacks: Partial<BleCallbacks> = {};
+
+  constructor() {
+    this.initBLE();
+  }
+
+  /**
+   * РРЅРёС†РёР°Р»РёР·Р°С†РёСЏ BLE Manager РїСЂРё СЃС‚Р°СЂС‚Рµ
+   */
+  private async initBLE() {
+    try {
+      await BleManager.start({ showAlert: false });
+      console.log('[BLE] Manager started');
+      logger.info('system', 'BLE Manager РёРЅРёС†РёР°Р»РёР·РёСЂРѕРІР°РЅ');
+    } catch (err) {
+      console.error('[BLE] Init error:', err);
+      logger.error('system', 'РћС€РёР±РєР° РёРЅРёС†РёР°Р»РёР·Р°С†РёРё BLE Manager');
+    }
+  }
+
+  // ==================== Callbacks ====================
+
+  setCallbacks(cb: Partial<BleCallbacks>) {
+    this.callbacks = cb;
+  }
+
+  private get onDeviceFound() { return this.callbacks.onDeviceFound ?? (() => {}); }
+  private get onConnected() { return this.callbacks.onConnected ?? (() => {}); }
+  private get onDisconnected() { return this.callbacks.onDisconnected ?? (() => {}); }
+  private get onDataReceived() { return this.callbacks.onDataReceived ?? (() => {}); }
+  private get onError() { return this.callbacks.onError ?? (() => {}); }
+
+  setServiceUuids(service: string, characteristic: string) {
+    this.serviceUUID = service;
+    this.charUUID = characteristic;
+  }
+
+  // ==================== Permissions ====================
+
+  async checkPermissions(): Promise<boolean> {
+    if (Platform.OS !== 'android' || Platform.Version < 23) return true;
+
+    try {
+      const result = await PermissionsAndroid.requestMultiple([
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+      ]);
+
+      const scanOk =
+        result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] ===
+        PermissionsAndroid.RESULTS.GRANTED ||
+        result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] ===
+          PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN;
+      const connectOk =
+        result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] ===
+        PermissionsAndroid.RESULTS.GRANTED ||
+        result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] ===
+          PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN;
+      const locationOk =
+        result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
+        PermissionsAndroid.RESULTS.GRANTED ||
+        result[PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION] ===
+          PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN;
+
+      return scanOk && connectOk && locationOk;
+    } catch (err) {
+      console.error('[BLE] Permission error:', err);
+      return false;
+    }
+  }
+
+  // ==================== Scan ====================
+
+  async startScan(nameFilter?: string): Promise<boolean> {
+    const hasPermission = await this.checkPermissions();
+    if (!hasPermission) {
+      const msg = 'РќРµС‚ СЂР°Р·СЂРµС€РµРЅРёР№ Bluetooth';
+      this.onError(msg);
+      logger.warn('connection', msg);
+      return false;
+    }
+
+    try {
+      // РћСЃС‚Р°РЅР°РІР»РёРІР°РµРј РїСЂРµРґС‹РґСѓС‰РµРµ СЃРєР°РЅРёСЂРѕРІР°РЅРёРµ
+      await this.stopScan();
+
+      // РџРѕРґРїРёСЃС‹РІР°РµРјСЃСЏ РЅР° СЃРѕР±С‹С‚РёРµ РѕР±РЅР°СЂСѓР¶РµРЅРёСЏ СѓСЃС‚СЂРѕР№СЃС‚РІ
+      this.scanUnsub = bleEmitter.addListener(
+        'BleManagerDiscoverPeripheral',
+        (data: any) => {
+          const peripheral: Peripheral = data.peripheral || data;
+
+          // Р¤РёР»СЊС‚СЂ РїРѕ РёРјРµРЅРё
+          if (
+            nameFilter &&
+            peripheral.name &&
+            !peripheral.name.toLowerCase().includes(nameFilter.toLowerCase())
+          ) {
+            return;
+          }
+
+          const device = {
+            id: peripheral.id,
+            name: peripheral.name || null,
+            rssi: peripheral.rssi ?? null,
+            advertising: peripheral.advertising,
+          };
+
+          this.onDeviceFound(device);
+        }
+      );
+
+      // Р—Р°РїСѓСЃРєР°РµРј СЃРєР°РЅРёСЂРѕРІР°РЅРёРµ
+      await BleManager.scan();
+      this.isScanning = true;
+
+      logger.info(
+        'connection',
+        `РЎРєР°РЅРёСЂРѕРІР°РЅРёРµ Р·Р°РїСѓС‰РµРЅРѕ${nameFilter ? ` (С„РёР»СЊС‚СЂ: ${nameFilter})` : ''}`
+      );
+      return true;
+    } catch (err) {
+      const msg = `РћС€РёР±РєР° СЃРєР°РЅРёСЂРѕРІР°РЅРёСЏ: ${err}`;
+      this.onError(msg);
+      logger.error('connection', msg);
+      return false;
+    }
+  }
+
+  async stopScan() {
+    try {
+      if (this.isScanning) {
+        await BleManager.stopScan();
+        this.isScanning = false;
+      }
+      if (this.scanUnsub) {
+        this.scanUnsub?.remove();
+        this.scanUnsub = null;
+      }
+    } catch (err) {
+      console.error('[BLE] Stop scan error:', err);
+    }
+  }
+
+  // ==================== Connect ====================
+
+  async connect(device: Peripheral | any): Promise<boolean> {
+    try {
+      // РћСЃС‚Р°РЅР°РІР»РёРІР°РµРј СЃРєР°РЅРёСЂРѕРІР°РЅРёРµ
+      await this.stopScan();
+
+      // РћС‚РєР»СЋС‡Р°РµРјСЃСЏ РѕС‚ РїСЂРµРґС‹РґСѓС‰РµРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР°
+      if (this.connectedDevice) {
+        await this.disconnect().catch(() => {});
+      }
+
+      const deviceId = device.id;
+      logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРёРµ Рє ${device.name || deviceId}...`);
+
+      // РџРѕРґРєР»СЋС‡Р°РµРјСЃСЏ
+      await BleManager.connect(deviceId);
+      console.log(`[BLE] Connected to ${device.name || deviceId}`);
+
+      // РџРѕР»СѓС‡Р°РµРј РёРЅС„РѕСЂРјР°С†РёСЋ Рѕ СЃРµСЂРІРёСЃР°С… СѓСЃС‚СЂРѕР№СЃС‚РІР°
+      try {
+        const deviceInfo = await BleManager.retrieveServices(deviceId);
+        console.log('[BLE] Device services:', deviceInfo.services);
+
+        // РђРІС‚РѕРјР°С‚РёС‡РµСЃРєРё РёС‰РµРј С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРєРё РІРµСЃРѕРІ
+        this.autoDiscoverCharacteristics(deviceInfo);
+      } catch (discoverErr) {
+        console.warn('[BLE] Discover warning:', discoverErr);
+      }
+
+      // РЎРѕС…СЂР°РЅСЏРµРј С‚РµРєСѓС‰РµРµ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ
+      this.connectedDevice = device as Peripheral;
+
+      // РџРѕРґРїРёСЃС‹РІР°РµРјСЃСЏ РЅР° РѕР±РЅРѕРІР»РµРЅРёСЏ Р·РЅР°С‡РµРЅРёСЏ С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРєРё
+      this.startMonitoring(deviceId);
+
+      // РџРѕРґРїРёСЃС‹РІР°РµРјСЃСЏ РЅР° СЃРѕР±С‹С‚РёРµ РѕС‚РєР»СЋС‡РµРЅРёСЏ
+      this.setupDisconnectListener(deviceId);
+
+      this.onConnected(device);
+      logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРѕ Рє ${device.name || deviceId}`);
+      return true;
+    } catch (err) {
+      const msg = `РћС€РёР±РєР° РїРѕРґРєР»СЋС‡РµРЅРёСЏ: ${err}`;
+      this.onError(msg);
+      logger.error('connection', msg);
+      return false;
+    }
+  }
+
+  /**
+   * РђРІС‚РѕРјР°С‚РёС‡РµСЃРєРѕРµ РѕР±РЅР°СЂСѓР¶РµРЅРёРµ С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРє РІРµСЃРѕРІ РёР· СЃРїРёСЃРєР° СЃРµСЂРІРёСЃРѕРІ
+   */
+  private autoDiscoverCharacteristics(deviceInfo: any) {
+    if (!deviceInfo?.services) return;
+
+    for (const service of deviceInfo.services) {
+      const chars = service.characteristics || [];
+      for (const char of chars) {
+        const properties = char.properties || '';
+        // РС‰РµРј characteristic СЃ СЃРІРѕР№СЃС‚РІР°РјРё Notify/Indicate
+        if (
+          properties.includes('Notify') ||
+          properties.includes('Indicate')
+        ) {
+          this.serviceUUID = service.uuid;
+          this.charUUID = char.uuid;
+          console.log(`[BLE] Auto-discovered: ${this.serviceUUID}/${this.charUUID}`);
+          return;
+        }
+      }
+    }
+
+    // Fallback: Р±РµСЂС‘Рј РїРµСЂРІС‹Р№ СЃРµСЂРІРёСЃ Рё РїРµСЂРІСѓСЋ С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРєСѓ
+    if (deviceInfo.services.length > 0) {
+      const firstService = deviceInfo.services[0];
+      if (firstService.characteristics?.length > 0) {
+        this.serviceUUID = firstService.uuid;
+        this.charUUID = firstService.characteristics[0].uuid;
+        console.log(`[BLE] Fallback: ${this.serviceUUID}/${this.charUUID}`);
+      }
+    }
+  }
+
+  /**
+   * РџРѕРґРїРёСЃРєР° РЅР° СЃРѕР±С‹С‚РёРµ РѕС‚РєР»СЋС‡РµРЅРёСЏ СѓСЃС‚СЂРѕР№СЃС‚РІР°
+   */
+  private setupDisconnectListener(deviceId: string) {
+    this.valueUnsub = bleEmitter.addListener('BleManagerStopScan', () => {
+      console.log(`[BLE] Scan stopped for ${deviceId}`);
+    });
+  }
+
+  /**
+   * Р’РєР»СЋС‡РёС‚СЊ РјРѕРЅРёС‚РѕСЂРёРЅРі С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРєРё СЃ РґР°РЅРЅС‹РјРё РІРµСЃР°
+   */
+  private startMonitoring(deviceId: string) {
+    if (this.valueUnsub) {
+      this.valueUnsub?.remove();
+    }
+
+    this.valueUnsub = bleEmitter.addListener(
+      'BleManagerDidUpdateValueForCharacteristic',
+      (data: any) => {
+        if (data.peripheralId === deviceId) {
+          this.handleRawValue(data.value);
+        }
+      }
+    );
+
+    // РўР°РєР¶Рµ С‡РёС‚Р°РµРј С‚РµРєСѓС‰РµРµ Р·РЅР°С‡РµРЅРёРµ
+    this.readWeightData(deviceId).catch(() => {});
+
+    console.log(`[BLE] Monitoring: ${this.serviceUUID}/${this.charUUID}`);
+  }
+
+  /**
+   * РћР±СЂР°Р±РѕС‚РєР° СЃС‹СЂС‹С… РґР°РЅРЅС‹С… РёР· BLE-С…Р°СЂР°РєС‚РµСЂРёСЃС‚РёРєРё
+   */
+  private handleRawValue(rawData: any) {
+    try {
+      const weight = parseWeightFromBLE(rawData);
+      const rawString = typeof rawData === 'string' ? rawData : String(rawData);
+      this.onDataReceived(rawString, weight);
+    } catch (err) {
+      console.error('[BLE] Decode error:', err);
+    }
+  }
+
+  // ==================== Disconnect ====================
+
+  async disconnect(): Promise<void> {
+    if (!this.connectedDevice) return;
+
+    const deviceId = this.connectedDevice.id;
+    const deviceName = this.connectedDevice.name || deviceId;
+
+    try {
+      // РћС‚РїРёСЃС‹РІР°РµРјСЃСЏ РѕС‚ РјРѕРЅРёС‚РѕСЂРёРЅРіР°
+      if (this.valueUnsub) {
+    this.valueUnsub?.remove();
+        this.valueUnsub = null;
+      }
+
+      // Р Р°Р·СЂС‹РІР°РµРј СЃРѕРµРґРёРЅРµРЅРёРµ
+      await BleManager.disconnect(deviceId, true);
+      console.log(`[BLE] Disconnected: ${deviceName}`);
+
+      this.connectedDevice = null;
+      this.onDisconnected(deviceId);
+      logger.info('connection', `РћС‚РєР»СЋС‡РµРЅРѕ РѕС‚ ${deviceName}`);
+    } catch (err) {
+      console.warn('[BLE] Disconnect error:', err);
+      this.connectedDevice = null;
+      this.onDisconnected(deviceId);
+    }
+  }
+
+  // ==================== Read / Write ====================
+
+  async readWeightData(deviceId: string): Promise<number | null> {
+    try {
+      const rawValue = await BleManager.read(
+        deviceId,
+        this.serviceUUID,
+        this.charUUID
+      );
+      const weight = parseWeightFromBLE(rawValue);
+      return weight;
+    } catch (err) {
+      console.warn('[BLE] Read warning:', err);
+      return null;
+    }
+  }
+
+  async readCharacteristic(deviceId: string): Promise<string | null> {
+    try {
+      const rawValue = await BleManager.read(
+        deviceId,
+        this.serviceUUID,
+        this.charUUID
+      );
+      return typeof rawValue === 'string' ? rawValue : JSON.stringify(rawValue);
+    } catch (err) {
+      console.error('[BLE] Read error:', err);
+      return null;
+    }
+  }
+
+  async writeCharacteristic(
+    deviceId: string,
+    data: string | number
+  ): Promise<boolean> {
+    try {
+      // РљРѕРЅРІРµСЂС‚РёСЂСѓРµРј РґР°РЅРЅС‹Рµ РІ РјР°СЃСЃРёРІ Р±Р°Р№С‚ (РІРјРµСЃС‚Рѕ Buffer)
+      const str = String(data);
+      const bytes: number[] = [];
+      for (let i = 0; i < str.length; i++) {
+        bytes.push(str.charCodeAt(i) & 0xff);
+      }
+      await BleManager.write(
+        deviceId,
+        this.serviceUUID,
+        this.charUUID,
+        bytes
+      );
+      return true;
+    } catch (err) {
+      console.error('[BLE] Write error:', err);
+      return false;
+    }
+  }
+
+  // ==================== Cleanup ====================
+
+  destroy() {
+    this.stopScan();
+    this.disconnect().catch(() => {});
+
+    if (this.valueUnsub) {
+      this.valueUnsub?.remove();
+      this.valueUnsub = null;
+    }
+
+    this.callbacks = {};
+  }
+
+  // ==================== Getters ====================
+
+  get isConnected(): boolean {
+    return this.connectedDevice !== null;
+  }
+
+  getConnectedDeviceId(): string | null {
+    return this.connectedDevice?.id ?? null;
+  }
+
+  getServiceUuids(): { service: string; characteristic: string } {
+    return { service: this.serviceUUID, characteristic: this.charUUID };
+  }
+}
+
+export const bleService = new BleService();
+

@@ -25,7 +25,7 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   unit: 'kg',
-  theme: 'dark',
+  theme: 'light',
   language: 'ru',
   fontSize: 'medium',
 

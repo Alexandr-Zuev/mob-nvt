@@ -1,12 +1,4 @@
-export type DeviceType = 'ble' | 'mqtt';
-
-export interface MqttConfig {
-  host: string;
-  port: number;
-  topic: string;
-  username?: string;
-  password?: string;
-}
+export type DeviceType = 'ble';
 
 export interface ScaleDevice {
   id: string;
@@ -16,5 +8,4 @@ export interface ScaleDevice {
   isConnected: boolean;
   isFavorite: boolean;
   lastConnected?: number;
-  config?: MqttConfig;
 }
