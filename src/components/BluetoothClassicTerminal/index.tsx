@@ -9,17 +9,13 @@ import {
   PermissionsAndroid,
   TouchableOpacity,
   Platform,
-  Alert,
-  NativeEventEmitter,
 } from 'react-native';
-import BleManager, { Peripheral } from 'react-native-ble-manager';
+import { BleManager as BleManagerPlx, Device as BleDevice } from 'react-native-ble-plx';
 import { Buffer } from 'buffer';
-
+import { BLE_SERVICE_UUID } from '../../constants/bleUuids';
 import { CargoItem } from '../../types';
 
-const SERVICE_UUID = '4fafc201-1fb5-459e-8fcc-c5c9c331914b';
 const CHAR_UUID = 'beb5483e-36e1-4688-b7f5-ea07361b26a8';
-const bleEmitter = new NativeEventEmitter(BleManager as any);
 
 // ═══════════════════════════════════════════════════════
 //  Props
@@ -43,15 +39,18 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
   onConnected,
   onDisconnected,
 }) => {
-  const [paired, setPaired] = useState<Peripheral[]>([]);
-  const [selectedDevice, setSelectedDevice] = useState<Peripheral>();
+  const [paired, setPaired] = useState<BleDevice[]>([]);
+  const [selectedDevice, setSelectedDevice] = useState<BleDevice | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
   const [messageToSend, setMessageToSend] = useState('');
   const [receivedMessage, setReceivedMessage] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  const managerRef = useRef<BleManagerPlx | null>(null);
   const intervalIdRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const scanSubscriptionRef = useRef<any>(null);
+  const stateListenerRef = useRef<any>(null);
 
   // ═══════════════════════════════════════════════════════
   //  Инициализация при монтировании
@@ -64,10 +63,9 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
   }, []);
 
   const initialize = async () => {
-    try {
-      // Включаем Bluetooth
-      await checkBluetoothEnabled();
+    managerRef.current = new BleManagerPlx();
 
+    try {
       // Запрашиваем разрешения (Android)
       if (Platform.OS === 'android' && Platform.Version >= 23) {
         const result = await PermissionsAndroid.requestMultiple([
@@ -97,21 +95,16 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
           setError(
             'Необходимы разрешения Bluetooth. Проверьте настройки приложения.'
           );
-        } else {
-          console.log('User accepted permissions');
         }
       }
 
-      // Инициализируем BleManager
-      await BleManager.start({ showAlert: false });
-      console.log('BleManager initialized');
-
-      // Проверяем состояние BLE
-      const state = await BleManager.checkState();
-      console.log(`current BLE state = '${state}'`);
-
-      // Загружаем спаренные устройства
-      await startDeviceDiscovery();
+      // Подписываемся на изменение состояния Bluetooth
+      stateListenerRef.current = managerRef.current.onStateChange((state) => {
+        console.log(`BLE state: ${state}`);
+        if (state === 'PoweredOn' && !isScanning) {
+          startScan();
+        }
+      }, true);
     } catch (err) {
       console.error('Initialization error:', err);
       setError('Ошибка инициализации BLE');
@@ -122,18 +115,14 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
     if (intervalIdRef.current) {
       clearInterval(intervalIdRef.current);
     }
-  };
-
-  // ═══════════════════════════════════════════════════════
-  //  Bluetooth
-  // ═══════════════════════════════════════════════════════
-
-  const checkBluetoothEnabled = async () => {
-    try {
-      await BleManager.enableBluetooth();
-      console.log('Bluetooth is turned on!');
-    } catch (error) {
-      console.error('BLE is not available on this device:', error);
+    if (scanSubscriptionRef.current?.remove) {
+      scanSubscriptionRef.current.remove();
+    }
+    if (stateListenerRef.current?.remove) {
+      stateListenerRef.current.remove();
+    }
+    if (managerRef.current) {
+      managerRef.current.destroy();
     }
   };
 
@@ -141,88 +130,87 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
   //  Discovery / Scan
   // ═══════════════════════════════════════════════════════
 
-  const startDeviceDiscovery = async () => {
-    try {
-      const bondedPeripheralsArray = await BleManager.getBondedPeripherals();
-      console.log(
-        'Bonded peripherals: ' + bondedPeripheralsArray.length
-      );
-      setPaired(bondedPeripheralsArray);
-    } catch (error) {
-      console.error('Error getting bonded peripherals:', error);
-    }
-  };
-
   const startScan = () => {
-    if (!isScanning) {
-      BleManager.scan()
-        .then(() => {
-          console.log('Scanning...');
-          setIsScanning(true);
+    if (isScanning) return;
 
-          // Подписываемся на найденные устройства
-          const listener = bleEmitter.addListener(
-            'BleManagerDiscoverPeripheral',
-            (peripheral: any) => {
-              console.log('Discovered:', peripheral);
-              setPaired((prev) => {
-                const exists = prev.find((d) => d.id === peripheral.id);
-                if (!exists) {
-                  return [...prev, peripheral.peripheral || peripheral];
-                }
-                return prev;
-              });
-            }
-          );
+    setIsScanning(true);
+    setPaired([]);
 
-          // Останавливаем сканирование через 5 секунд
-          setTimeout(async () => {
-            try {
-              await BleManager.stopScan();
-              setIsScanning(false);
-              console.log('scan stopped');
-              listener.remove();
-            } catch {}
-          }, 5000);
-        })
-        .catch((error) => {
+    scanSubscriptionRef.current = managerRef.current?.startDeviceScan(
+      [BLE_SERVICE_UUID],
+      null,
+      (error, device) => {
+        if (error) {
           console.error('Scan error:', error);
-          setError('Ошибка сканирования: ' + error);
-        });
-    }
+          setError('Ошибка сканирования: ' + error.message);
+          setIsScanning(false);
+          return;
+        }
+
+        if (device) {
+          setPaired((prev) => {
+            const exists = prev.find((d) => d.id === device!.id);
+            if (!exists) {
+              return [...prev, device!];
+            }
+            return prev;
+          });
+        }
+      }
+    );
+
+    // Останавливаем сканирование через 5 секунд
+    setTimeout(async () => {
+      try {
+        managerRef.current?.stopDeviceScan();
+        setIsScanning(false);
+        if (scanSubscriptionRef.current?.remove) {
+          scanSubscriptionRef.current.remove();
+          scanSubscriptionRef.current = null;
+        }
+        console.log('scan stopped');
+      } catch {}
+    }, 5000);
   };
 
   // ═══════════════════════════════════════════════════════
   //  Connect / Disconnect
   // ═══════════════════════════════════════════════════════
 
-  const connectToDevice = async (device: Peripheral) => {
+  const connectToDevice = async (device: BleDevice) => {
     try {
-      await BleManager.connect(device.id);
-      console.log('Connected to ' + device.name);
-      setSelectedDevice(device);
+      setError(null);
+      const connectedDevice = await managerRef.current?.connectToDevice(device.id);
+
+      if (!connectedDevice) {
+        setError('Ошибка подключения: устройство не возвращено');
+        return;
+      }
+
+      const discoveredDevice = await connectedDevice.discoverAllServicesAndCharacteristics();
+
+      if (!discoveredDevice) {
+        setError('Ошибка подключения: не удалось открыть сервисы');
+        return;
+      }
+
+      setSelectedDevice(discoveredDevice);
       setIsConnected(true);
-
-      // Получаем информацию о сервисах
-      const deviceInfo = await BleManager.retrieveServices(device.id);
-      console.log('Device info:', deviceInfo);
-
       onConnected?.(device.id, device.name || device.id);
 
-      // Запускаем периодическое чтение
-      startPeriodicRead(device.id);
+      startPeriodicRead(discoveredDevice.id);
     } catch (error) {
       console.error('Connection error:', error);
-      setError('Ошибка подключения: ' + error);
+      setError('Ошибка подключения: ' + (error as Error).message);
     }
   };
 
-  const disconnectFromDevice = async (device: Peripheral) => {
+  const disconnectFromDevice = async (device: BleDevice) => {
     try {
-      await BleManager.disconnect(device.id);
-      console.log('Disconnected from ' + device.name);
+      await managerRef.current?.cancelDeviceConnection(device.id);
+      console.log('Disconnected from ' + (device.name || device.id));
 
-      setSelectedDevice(undefined);
+      setSelectedDevice(null);
       setIsConnected(false);
       setReceivedMessage('');
 
@@ -234,7 +222,7 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
       onDisconnected?.();
     } catch (error) {
       console.error('Disconnect error:', error);
-      setError('Ошибка отключения: ' + error);
+      setError('Ошибка отключения: ' + (error as Error).message);
     }
   };
 
@@ -243,33 +231,48 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
   // ═══════════════════════════════════════════════════════
 
   const readData = async () => {
-    if (!selectedDevice || !isConnected) return;
+    const device = selectedDevice as BleDevice & { id: string };
+    if (!device || !isConnected) return;
 
     try {
-      const readData = await BleManager.read(
-        selectedDevice.id,
-        SERVICE_UUID,
-        CHAR_UUID
-      );
+      const deviceAny = device as any;
+      const services = deviceAny.services;
+      if (!services) {
+        setError('Нет данных о сервисах устройства');
+        return;
+      }
+
+      let characteristic: any = null;
+      for (const service of services) {
+        if (service.uuid === BLE_SERVICE_UUID) {
+          const chars = service.characteristics || [];
+          characteristic = chars.find((c: any) => c.uuid === CHAR_UUID);
+          if (characteristic) break;
+        }
+      }
+
+      if (!characteristic) {
+        setError('Характеристика не найдена');
+        return;
+      }
+
+      const readData = await characteristic.read();
       console.log('Read:', readData);
 
-      // Конвертируем данные
-      const message = Buffer.from(readData);
-      const decoded = message.toString('utf8');
+      const decoded = readData?.value
+        ? Buffer.from(readData.value).toString('utf8')
+        : '';
 
-      // Очищаем если слишком длинно
       if (receivedMessage.length > 300) {
         setReceivedMessage('');
       }
       setReceivedMessage((prev) => prev + decoded + '\n');
-      console.log('receivedMessage length', receivedMessage.length + decoded.length);
 
-      // Если это вес — парсим и вызываем callback
       const weight = parseFloat(decoded);
       if (!isNaN(weight) && weight > 0) {
         const cargoItem: CargoItem = {
           id: `${Date.now()}-ble`,
-          name: `BLE Вес (${selectedDevice.name || 'Unknown'})`,
+          name: `BLE Вес (${device.name || 'Unknown'})`,
           weight,
           date: new Date().toISOString(),
           status: weight >= 900 ? 'overload' : weight >= 700 ? 'warning' : 'normal',
@@ -279,26 +282,39 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
       }
     } catch (error) {
       console.error('Error reading message:', error);
-      setError('Ошибка чтения: ' + error);
+      setError('Ошибка чтения: ' + (error as Error).message);
     }
   };
 
   const sendMessage = async () => {
-    if (!selectedDevice || !isConnected) return;
+    const device = selectedDevice as BleDevice & { id: string };
+    if (!device || !isConnected) return;
 
     try {
+      const deviceAny = device as any;
+      const services = deviceAny.services;
+
+      let characteristic: any = null;
+      for (const service of services) {
+        if (service.uuid === BLE_SERVICE_UUID) {
+          const chars = service.characteristics || [];
+          characteristic = chars.find((c: any) => c.uuid === CHAR_UUID);
+          if (characteristic) break;
+        }
+      }
+
+      if (!characteristic) {
+        setError('Характеристика не найдена');
+        return;
+      }
+
       const buffer = Buffer.from(messageToSend);
-      await BleManager.write(
-        selectedDevice.id,
-        SERVICE_UUID,
-        CHAR_UUID,
-        buffer.toJSON().data
-      );
+      await characteristic.writeWithResponse(buffer.toJSON().data);
       console.log('Write:', buffer.toJSON().data);
       setMessageToSend('');
     } catch (error) {
       console.error('Error sending message:', error);
-      setError('Ошибка отправки: ' + error);
+      setError('Ошибка отправки: ' + (error as Error).message);
     }
   };
 
@@ -309,7 +325,7 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
 
     intervalIdRef.current = setInterval(() => {
       readData().catch(() => {});
-    }, 1000); // Каждую секунду
+    }, 1000);
   };
 
   // ═══════════════════════════════════════════════════════
@@ -380,18 +396,17 @@ export const BLEDeviceList: React.FC<BLEDeviceListProps> = ({
         {/* ПОДКЛЮЧЁН — показываем терминал */}
         {selectedDevice && isConnected && (
           <>
-            {/* Информация об устройстве */}
             <View style={styles.deviceRow}>
               <View style={styles.deviceInfo}>
                 <Text style={styles.deviceName}>
-                  {selectedDevice.name || 'Unnamed Device'}
+                  {(selectedDevice as any).name || 'Unnamed Device'}
                 </Text>
                 <Text style={styles.deviceId}>
-                  {selectedDevice.id}, rssi: {selectedDevice.rssi || '—'}
+                  {(selectedDevice as any).id}, rssi: —
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => disconnectFromDevice(selectedDevice)}
+                onPress={() => disconnectFromDevice(selectedDevice as any)}
                 style={[styles.connectBtn, { backgroundColor: '#f44336' }]}
               >
                 <Text style={styles.connectBtnText}>Disconnect</Text>

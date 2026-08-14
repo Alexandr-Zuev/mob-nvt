@@ -1,24 +1,39 @@
 import { CargoItem, WeightSummary, DataSourceType, CargoStatus } from '../types';
 import { fetchCargoItems as fetchMockItems } from './mockApi';
-import * as MockBluetoothService from '../services/mockBluetoothService';
+import { bluetoothClassicService } from '../data/bluetooth/BluetoothClassicService';
 
-// Используем мок-сервисы для тестирования
-const useMockServices = true;
+// Переключатель источника данных: false = реальный Bluetooth Classic, true = мок
+const useMockServices = false;
 
 // Получение данных в зависимости от источника
 export const fetchCargoItems = async (source: DataSourceType): Promise<CargoItem[]> => {
+  if (useMockServices) {
+    return fetchMockItems();
+  }
+
   switch (source) {
-    case 'mock':
-      return fetchMockItems();
-
     case 'bluetooth':
-      const devices = await MockBluetoothService.getConnectedDevices();
-      if (devices.length === 0) {
-        throw new Error('Нет подключенных BLE устройств');
+      if (!bluetoothClassicService.isConnected) {
+        throw new Error('Нет подключенных Bluetooth устройств');
       }
-      const data = await MockBluetoothService.readWeightData(devices[0].id);
-      return data ? [data] : [];
+      const deviceId = bluetoothClassicService.getConnectedDeviceId();
+      if (!deviceId) {
+        throw new Error('Не удалось получить ID устройства');
+      }
+      const weight = await bluetoothClassicService.readWeightData();
+      if (weight === null) {
+        return [];
+      }
+      return [{
+        id: `${Date.now()}-classic-${deviceId.slice(0, 8)}`,
+        name: `Bluetooth Весы`,
+        weight,
+        date: new Date().toISOString(),
+        status: determineStatus(weight),
+        source: 'bluetooth',
+      }];
 
+    case 'mock':
     default:
       return fetchMockItems();
   }
@@ -29,12 +44,43 @@ export const subscribeToUpdates = (
   source: DataSourceType,
   callback: (item: CargoItem) => void
 ) => {
+  if (useMockServices) {
+    // Мок-режим: симулируем обновления
+    const interval = setInterval(() => {
+      fetchMockItems().then(items => {
+        if (items.length > 0) {
+          callback(items[0]);
+        }
+      });
+    }, 5000);
+    return () => clearInterval(interval);
+  }
+
   switch (source) {
-    case 'bluetooth':
-      return MockBluetoothService.subscribeToWeightUpdates('ble-1', callback);
+    case 'bluetooth': {
+      const deviceId = bluetoothClassicService.getConnectedDeviceId();
+      if (!deviceId) {
+        return () => {};
+      }
+      // Подписываемся на обновления через Bluetooth Classic callback
+      bluetoothClassicService.setCallbacks({
+        onDataReceived: (rawData: string, weight: number | null) => {
+          if (weight !== null) {
+            callback({
+              id: `${Date.now()}-classic-${deviceId.slice(0, 8)}`,
+              name: `Bluetooth Весы`,
+              weight,
+              date: new Date().toISOString(),
+              status: determineStatus(weight),
+              source: 'bluetooth',
+            });
+          }
+        },
+      });
+      return () => {};
+    }
 
     default:
-      // Для mock данных симулируем обновления
       const interval = setInterval(() => {
         fetchMockItems().then(items => {
           if (items.length > 0) {
@@ -75,4 +121,10 @@ export const calculateWeightSummary = (cargoItems: CargoItem[]): WeightSummary =
     percentage,
     status,
   };
+};
+
+const determineStatus = (weight: number): CargoStatus => {
+  if (weight >= 900) return 'overload';
+  if (weight >= 700) return 'warning';
+  return 'normal';
 };

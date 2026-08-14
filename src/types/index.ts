@@ -4,12 +4,13 @@ export type CargoStatus = 'normal' | 'warning' | 'overload';
 // Data source type
 export type DataSourceType = 'mock' | 'bluetooth';
 
-// Bluetooth device interface
+// Bluetooth device interface (Classic / SPP)
 export interface BluetoothDevice {
-  id: string;
+  id: string;           // MAC-адрес
   name: string | null;
   rssi: number | null;
   isConnected: boolean;
+  isPaired?: boolean;
 }
 
 // Cargo item interface

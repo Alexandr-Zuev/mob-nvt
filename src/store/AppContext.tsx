@@ -8,6 +8,7 @@
   ReactNode,
 } from 'react';
 import { useColorScheme } from 'react-native';
+import { Alert } from 'react-native';
 import { AppSettings, DEFAULT_SETTINGS } from '../domain/entities/AppSettings';
 import { ScaleDevice } from '../domain/entities/ScaleDevice';
 import { Weighing, WeighingMode } from '../domain/entities/Weighing';
@@ -20,7 +21,8 @@ import {
   logger,
 } from '../data/database/Database';
 import { ProtocolParser } from '../data/parsing/ProtocolParser';
-import { bleService } from '../data/ble/BleService';
+import { bluetoothClassicService } from '../data/bluetooth/BluetoothClassicService';
+import { parseAsciiData } from '../utils/asciiParser';
 import { settingsReducer, initialSettingsState } from './settingsStore';
 import { scaleReducer, initialScaleState, ConnectionStatus } from './scaleStore';
 import { weighingReducer, initialWeighingState } from './weighingStore';
@@ -40,6 +42,7 @@ interface AppContextType {
   isStable: boolean;
   lastRawData: string;
   lastError: string | null;
+  clearError: () => void;
   scanDevices: (nameFilter?: string) => Promise<void>;
   connectDevice: (device: ScaleDevice) => Promise<void>;
   disconnectDevice: () => Promise<void>;
@@ -124,6 +127,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const weightBufferRef = useRef<number[]>([]);
   const stableStartTimeRef = useRef<number | null>(null);
 
+  // ====== Error Display Helper ======
+  const showErrorAlert = useCallback((title: string, message: string) => {
+    Alert.alert(
+      title,
+      message,
+      [
+        { text: 'OK', onPress: () => dispatchScale({ type: 'SET_LAST_ERROR', error: null }) },
+      ],
+      { cancelable: false }
+    );
+  }, []);
+
   // ====== Load settings ======
   useEffect(() => {
     (async () => {
@@ -152,93 +167,114 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dispatchSettings({ type: 'SET_SETTINGS', settings: fresh });
   }, []);
 
-  // ====== BLE Callbacks Setup (РѕРґРёРЅ СЂР°Р· РїСЂРё РјРѕРЅС‚РёСЂРѕРІР°РЅРёРё) ======
+  // ====== Bluetooth Classic Callbacks Setup (один раз при монтировании) ======
   useEffect(() => {
-    bleService.setCallbacks({
-      onDeviceFound: (device) => {
-        const scaleDevice: ScaleDevice = {
-          id: device.id,
-          name: device.name || 'РќРµРёР·РІРµСЃС‚РЅРѕРµ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ',
-          type: 'ble',
-          isConnected: false,
-          isFavorite: false,
-          rssi: device.rssi || undefined,
-        };
+    bluetoothClassicService.setCallbacks({
+      onDeviceFound: (device: any) => {
+        try {
+          const scaleDevice: ScaleDevice = {
+            id: device.id,
+            name: device.name || 'Неизвестное устройство',
+            type: 'classic',
+            isConnected: false,
+            isFavorite: false,
+            rssi: device.rssi || undefined,
+          };
 
-        // Р”РµРґСѓРїР»РёРєР°С†РёСЏ: РїСЂРѕРІРµСЂСЏРµРј, РЅРµС‚ Р»Рё СѓР¶Рµ С‚Р°РєРѕРіРѕ СѓСЃС‚СЂРѕР№СЃС‚РІР°
-        const currentDevices = availableDevicesRef.current;
-        const exists = currentDevices.some((d) => d.id === device.id);
-        if (exists) return;
+          // Дедупликация: проверяем, нет ли уже такого устройства
+          const currentDevices = availableDevicesRef.current;
+          const exists = currentDevices.some((d) => d.id === device.id);
+          if (exists) return;
 
-        const updated = [...currentDevices, scaleDevice];
-        dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: updated });
+          const updated = [...currentDevices, scaleDevice];
+          dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: updated });
+        } catch (err) {
+          console.error('[AppContext] onDeviceFound error:', err);
+          showErrorAlert('Ошибка при обработке устройства', String(err));
+        }
       },
-      onConnected: (device) => {
-        const scaleDevice: ScaleDevice = {
-          id: device.id,
-          name: device.name || 'РќРµРёР·РІРµСЃС‚РЅРѕРµ СѓСЃС‚СЂРѕР№СЃС‚РІРѕ',
-          type: 'ble',
-          isConnected: true,
-          isFavorite: false,
-          lastConnected: Date.now(),
-          rssi: device.rssi || undefined,
-        };
-        deviceRepo.save(scaleDevice).catch(() => {});
-        dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: scaleDevice });
-        dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'connected' });
-        logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРѕ: ${device.name || device.id}`);
+      onConnected: (device: any) => {
+        try {
+          const scaleDevice: ScaleDevice = {
+            id: device.id,
+            name: device.name || 'Неизвестное устройство',
+            type: 'classic',
+            isConnected: true,
+            isFavorite: false,
+            lastConnected: Date.now(),
+            rssi: device.rssi || undefined,
+          };
+          deviceRepo.save(scaleDevice).catch(() => {});
+          dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: scaleDevice });
+          dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'connected' });
+          logger.info('connection', `Подключено: ${device.name || device.id}`);
+        } catch (err) {
+          console.error('[AppContext] onConnected error:', err);
+          showErrorAlert('Ошибка при подключении', String(err));
+        }
       },
-      onDisconnected: (deviceId) => {
+      onDisconnected: (deviceId: string) => {
         dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: null });
         dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'disconnected' });
         dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: 0 });
         dispatchScale({ type: 'SET_IS_STABLE', stable: false });
         weightBufferRef.current = [];
         stableStartTimeRef.current = null;
-        logger.info('connection', `РћС‚РєР»СЋС‡РµРЅРѕ: ${deviceId}`);
+        logger.info('connection', `Отключено: ${deviceId}`);
       },
-      onDataReceived: (rawData, _weight) => {
-        dispatchScale({ type: 'SET_LAST_RAW_DATA', data: rawData });
+      onDataReceived: (rawData: string, _weight: number | null) => {
+        try {
+          dispatchScale({ type: 'SET_LAST_RAW_DATA', data: rawData });
 
-        // РџС‹С‚Р°РµРјСЃСЏ СЂР°СЃРїР°СЂСЃРёС‚СЊ РІРµСЃ РёР· СЃС‹СЂС‹С… РґР°РЅРЅС‹С…
-        const parsed = protocolParser.parse(rawData);
-        if (parsed.success && parsed.weight !== undefined && parsed.weight > 0) {
-          dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: parsed.weight });
+          // Парсим вес из ASCII данных (CSR BC417)
+          const parsed = parseAsciiData(rawData);
+          if (parsed.success && parsed.weight !== null && parsed.weight > 0) {
+            dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: parsed.weight });
 
-          // Stability detection вЂ” СЃС‡РёС‚Р°РµРј СЃРµРєСѓРЅРґС‹ СЃС‚Р°Р±РёР»СЊРЅРѕСЃС‚Рё
-          const buffer = weightBufferRef.current;
-          buffer.push(parsed.weight);
-          if (buffer.length > 10) buffer.shift();
+            // Stability detection — считаем секунды стабильности
+            const buffer = weightBufferRef.current;
+            buffer.push(parsed.weight);
+            if (buffer.length > 10) buffer.shift();
 
-          if (buffer.length >= 3) {
-            const min = Math.min(...buffer);
-            const max = Math.max(...buffer);
-            const delta = max - min;
+            if (buffer.length >= 3) {
+              const min = Math.min(...buffer);
+              const max = Math.max(...buffer);
+              const delta = max - min;
 
-            if (delta <= stabilityDeltaRef.current) {
-              if (stableStartTimeRef.current === null) {
-                stableStartTimeRef.current = Date.now();
+              if (delta <= stabilityDeltaRef.current) {
+                if (stableStartTimeRef.current === null) {
+                  stableStartTimeRef.current = Date.now();
+                }
+                const elapsed = (Date.now() - stableStartTimeRef.current) / 1000;
+                if (elapsed >= stabilityTimeRef.current) {
+                  dispatchScale({ type: 'SET_IS_STABLE', stable: true });
+                }
+              } else {
+                stableStartTimeRef.current = null;
+                dispatchScale({ type: 'SET_IS_STABLE', stable: false });
               }
-              const elapsed = (Date.now() - stableStartTimeRef.current) / 1000;
-              if (elapsed >= stabilityTimeRef.current) {
-                dispatchScale({ type: 'SET_IS_STABLE', stable: true });
-              }
-            } else {
-              stableStartTimeRef.current = null;
-              dispatchScale({ type: 'SET_IS_STABLE', stable: false });
             }
           }
+        } catch (err) {
+          console.error('[AppContext] onDataReceived error:', err);
+          showErrorAlert('Ошибка при обработке данных с весов', String(err));
         }
       },
-      onError: (error) => {
-        dispatchScale({ type: 'SET_LAST_ERROR', error });
-        logger.error('connection', error);
+      onError: (error: string) => {
+        try {
+          dispatchScale({ type: 'SET_LAST_ERROR', error });
+          logger.error('connection', error);
+          // Показываем ошибку пользователю
+          showErrorAlert('Ошибка Bluetooth', error);
+        } catch (err) {
+          console.error('[AppContext] onError error:', err);
+        }
       },
     });
 
-    // РћС‡РёСЃС‚РєР° РїСЂРё СЂР°Р·РјРѕРЅС‚РёСЂРѕРІР°РЅРёРё
+    // Очистка при размонтировании
     return () => {
-      bleService.destroy();
+      bluetoothClassicService.destroy();
     };
   }, []);
 
@@ -247,47 +283,74 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dispatchScale({ type: 'SET_IS_SCANNING', scanning: true });
     // Clear previous results
     dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: [] });
-    await logger.info('connection', 'РџРѕРёСЃРє Bluetooth-СѓСЃС‚СЂРѕР№СЃС‚РІ...');
+    await logger.info('connection', 'Поиск Bluetooth-устройств...');
 
-    const success = await bleService.startScan(nameFilter);
-    if (!success) {
-      // Fallback: show saved devices
-      const saved = await deviceRepo.getAll();
-      dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: saved });
+    try {
+      const success = await bluetoothClassicService.startScan();
+      if (!success) {
+        // Fallback: show saved devices
+        const saved = await deviceRepo.getAll();
+        dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: saved });
+        showErrorAlert(
+          'Ошибка сканирования',
+          'Не удалось запустить сканирование. Проверьте разрешения Bluetooth и геолокации.'
+        );
+      }
+    } catch (err: any) {
+      dispatchScale({ type: 'SET_LAST_ERROR', error: err.message || 'Неизвестная ошибка сканирования' });
+      showErrorAlert('Ошибка сканирования', err.message || 'Не удалось найти устройства');
+    } finally {
+      dispatchScale({ type: 'SET_IS_SCANNING', scanning: false });
     }
-
-    dispatchScale({ type: 'SET_IS_SCANNING', scanning: false });
-  }, []);
+  }, [showErrorAlert]);
 
   // ====== Connect ======
   const connectDevice = useCallback(async (device: ScaleDevice) => {
     dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'connecting' });
     dispatchScale({ type: 'SET_LAST_ERROR', error: null });
-    await logger.info('connection', `РџРѕРґРєР»СЋС‡РµРЅРёРµ Рє ${device.name}...`, undefined, device.id);
+    await logger.info('connection', `Подключение к ${device.name}...`, undefined, device.id);
 
-    // Ищем реальное устройство из результатов сканирования (с advertising, rssi)
-    const foundDevice = availableDevicesRef.current.find((d) => d.id === device.id);
-    
-    // Если нашли - передаём реальное устройство, иначе используем переданное
-    const deviceToConnect = foundDevice || device;
+    try {
+      // Ищем реальное устройство из результатов сканирования (с advertising, rssi)
+      const foundDevice = availableDevicesRef.current.find((d) => d.id === device.id);
+      
+      // Если нашли - передаём реальное устройство, иначе используем переданное
+      const deviceToConnect = foundDevice || device;
 
-    const success = await bleService.connect(deviceToConnect as any);
-    if (!success) {
+      const success = await bluetoothClassicService.connect(deviceToConnect as any);
+      if (!success) {
+        dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'error' });
+        const errorMsg = 'Не удалось подключиться к устройству';
+        dispatchScale({ type: 'SET_LAST_ERROR', error: errorMsg });
+        showErrorAlert('Ошибка подключения', errorMsg);
+      }
+    } catch (err: any) {
       dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'error' });
-      dispatchScale({ type: 'SET_LAST_ERROR', error: 'РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕРґРєР»СЋС‡РёС‚СЊСЃСЏ' });
+      dispatchScale({ type: 'SET_LAST_ERROR', error: err.message || 'Неизвестная ошибка подключения' });
+      showErrorAlert(
+        'Ошибка подключения',
+        err.message || 'Не удалось подключиться к устройству'
+      );
     }
-  }, []);
+  }, [showErrorAlert]);
 
   // ====== Disconnect ======
   const disconnectDevice = useCallback(async () => {
     const device = scaleState.connectedDevice;
     if (device) {
-      await logger.info('connection', `РћС‚РєР»СЋС‡РµРЅРёРµ РѕС‚ ${device.name}`, undefined, device.id);
+      await logger.info('connection', `Отключение от ${device.name}`, undefined, device.id);
       await deviceRepo.updateConnectionStatus(device.id, false).catch(() => {});
     }
-    await bleService.disconnect();
-    weightBufferRef.current = [];
-    stableStartTimeRef.current = null;
+    try {
+      await bluetoothClassicService.disconnect();
+      weightBufferRef.current = [];
+      stableStartTimeRef.current = null;
+    } catch (err: any) {
+      logger.warn('connection', `Ошибка при отключении: ${err.message}`);
+      // При отключении ошибку не показываем, так как это может быть нормальное поведение
+      weightBufferRef.current = [];
+      stableStartTimeRef.current = null;
+    }
   }, [scaleState.connectedDevice]);
 
   // ====== Devices ======
@@ -339,8 +402,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     dispatchWeighing({ type: 'SET_IS_SAVING', saving: true });
 
     try {
-      const protocolResult = protocolParser.parse(snapshot.rawData);
-      const protocol: 1 | 2 | 3 = (protocolResult.protocol as 1 | 2 | 3) || 1;
+      // Пробуем ASCII парсер (CSR BC417) первым
+      const asciiResult = parseAsciiData(snapshot.rawData);
+      let protocol: 1 | 2 | 3 = 1;
+
+      if (asciiResult.success) {
+        // ASCII формат — определяем протокол по содержимому
+        protocol = 1;
+      } else {
+        // Fallback на старые протоколы для BLE
+        const protocolResult = protocolParser.parse(snapshot.rawData);
+        protocol = (protocolResult.protocol as 1 | 2 | 3) || 1;
+      }
 
       const weighing: Weighing = {
         id: generateId(),
@@ -424,6 +497,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, []);
 
   // ====== Value ======
+  const clearError = useCallback(() => {
+    dispatchScale({ type: 'SET_LAST_ERROR', error: null });
+  }, []);
+
   const value: AppContextType = {
     settings, updateSettings, resetSettings,
 
@@ -435,6 +512,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     isStable: scaleState.isStable,
     lastRawData: scaleState.lastRawData,
     lastError: scaleState.lastError,
+    clearError,
     scanDevices,
     connectDevice,
     disconnectDevice,

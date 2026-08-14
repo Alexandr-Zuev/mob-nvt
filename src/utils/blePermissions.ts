@@ -65,12 +65,11 @@ export const checkBlePermissions = async (): Promise<boolean> => {
 
   try {
     if (Platform.Version >= ANDROID_BLE_API) {
-      const results = await PermissionsAndroid.checkMultiple([
-        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
-        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      ]);
-      return Object.values(results).every(v => v);
+      // checkMultiple не существует в React Native — проверяем каждое разрешение отдельно
+      const scanOk = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN);
+      const connectOk = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+      const locationOk = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
+      return scanOk && connectOk && locationOk;
     } else {
       return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
     }

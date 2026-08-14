@@ -5,7 +5,7 @@ export interface AppSettings {
   fontSize: 'small' | 'medium' | 'large';
 
   connectionTimeout: number;
-  bleFilter: string;
+  bluetoothFilter: string;
   autoReconnect: boolean;
 
   stabilityDelta: number;
@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 'medium',
 
   connectionTimeout: 10,
-  bleFilter: '',
+  bluetoothFilter: '',
   autoReconnect: true,
 
   stabilityDelta: 0.1,

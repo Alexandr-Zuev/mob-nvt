@@ -12,7 +12,7 @@ import { RecordDetailScreen } from '../screens/RecordDetailScreen/RecordDetailSc
 import { SettingsScreen } from '../screens/SettingsScreen/SettingsScreen';
 import { ExportScreen } from '../screens/ExportScreen/ExportScreen';
 import { LogScreen } from '../screens/LogScreen/LogScreen';
-import { BLEDeviceListScreen } from '../screens/BLEDeviceListScreen/BLEDeviceListScreen';
+import { BluetoothDeviceListScreen } from '../screens/BluetoothDeviceListScreen/BluetoothDeviceListScreen';
 
 export type RootTabParamList = {
   Weighing: undefined;
@@ -25,7 +25,7 @@ export type RootStackParamList = {
   RecordDetail: { id: string };
   Export: undefined;
   Log: undefined;
-  BLEDeviceList: undefined;
+  BluetoothDeviceList: undefined;
 };
 
 const Tab = createBottomTabNavigator<RootTabParamList>();
@@ -106,8 +106,8 @@ export const AppNavigator: React.FC = () => {
         options={{ title: 'Лог событий' }}
       />
       <Stack.Screen
-        name="BLEDeviceList"
-        component={BLEDeviceListScreen}
+        name="BluetoothDeviceList"
+        component={BluetoothDeviceListScreen}
         options={{ title: 'Подключение устройства' }}
       />
     </Stack.Navigator>

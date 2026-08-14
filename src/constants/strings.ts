@@ -1,4 +1,4 @@
-"// i18n constants - all user-facing strings extracted here
+// i18n constants - all user-facing strings extracted here
 export const Strings = {
   // Navigation
   nav: {
@@ -312,4 +312,4 @@ export function t(key: string): string {
     }
   }
   return typeof current === 'string' ? current : key;
-}"
+}

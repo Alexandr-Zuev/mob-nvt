@@ -25,7 +25,7 @@ export const SettingsScreen: React.FC = () => {
   const [stabilityDelta, setStabilityDelta] = useState(String(s.stabilityDelta));
   const [stabilityTime, setStabilityTime] = useState(String(s.stabilityTime));
   const [autoSaveInterval, setAutoSaveInterval] = useState(String(s.autoSaveInterval));
-  const [bleFilter, setBleFilter] = useState(s.bleFilter);
+  const [bluetoothFilter, setBluetoothFilter] = useState(s.bluetoothFilter);
   const [connectionTimeout, setConnectionTimeout] = useState(String(s.connectionTimeout));
   const [savedDevices, setSavedDevices] = useState<ScaleDevice[]>([]);
 
@@ -34,7 +34,7 @@ export const SettingsScreen: React.FC = () => {
     setStabilityDelta(String(s.stabilityDelta));
     setStabilityTime(String(s.stabilityTime));
     setAutoSaveInterval(String(s.autoSaveInterval));
-    setBleFilter(s.bleFilter);
+    setBluetoothFilter(s.bluetoothFilter);
     setConnectionTimeout(String(s.connectionTimeout));
   }, [s]);
 
@@ -59,7 +59,7 @@ export const SettingsScreen: React.FC = () => {
   };
 
   const handleScan = async () => {
-    navigation.navigate('BLEDeviceList');
+    navigation.navigate('BluetoothDeviceList');
   };
   const handleConnect = async (device: ScaleDevice) => { await app.connectDevice(device); };
 

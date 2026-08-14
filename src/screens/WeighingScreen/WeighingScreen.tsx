@@ -36,6 +36,7 @@ export const WeighingScreen: React.FC = () => {
   const isStable = app.isStable;
   const currentWeight = app.currentWeight || 0;
   const isManual = app.mode === 'manual';
+  const bleError = app.lastError;
 
   const cargoName = app.cargoName;
   const sender = app.sender;
@@ -172,7 +173,19 @@ export const WeighingScreen: React.FC = () => {
 
         {/* Connection status */}
         <View style={[styles.connectionRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          {errorMessage ? (
+          {bleError ? (
+            <View style={[styles.errorBanner, { backgroundColor: theme.error + '15', borderColor: theme.error + '30' }]}>
+              <Text style={[styles.errorBannerText, { color: theme.error }]} numberOfLines={3}>
+                ⚠️ {bleError}
+              </Text>
+              <TouchableOpacity
+                style={styles.clearErrorBtn}
+                onPress={() => app.clearError?.()}
+              >
+                <Text style={[styles.clearErrorText, { color: theme.textSecondary }]}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          ) : errorMessage ? (
             <View style={[styles.errorMessage, { backgroundColor: theme.error + '15', borderColor: theme.error + '30' }]}>
               <Text style={[styles.errorText, { color: theme.error }]}>{errorMessage}</Text>
             </View>
@@ -403,6 +416,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
+  },
+  errorBanner: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  clearErrorBtn: {
+    padding: 4,
+    minWidth: 24,
+    alignItems: 'center',
+  },
+  clearErrorText: {
+    fontSize: 16,
+    fontWeight: '600',
   },
   errorText: {
     fontSize: 14,
