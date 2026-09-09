@@ -1,8 +1,8 @@
 import { CargoItem, WeightSummary, DataSourceType, CargoStatus } from '../types';
 import { fetchCargoItems as fetchMockItems } from './mockApi';
-import { bluetoothClassicService } from '../data/bluetooth/BluetoothClassicService';
+import { wifiService } from '../data/wifi/WifiService';
 
-// Переключатель источника данных: false = реальный Bluetooth Classic, true = мок
+// Переключатель источника данных: false = реальный Wi-Fi, true = мок
 const useMockServices = false;
 
 // Получение данных в зависимости от источника
@@ -13,20 +13,20 @@ export const fetchCargoItems = async (source: DataSourceType): Promise<CargoItem
 
   switch (source) {
     case 'bluetooth':
-      if (!bluetoothClassicService.isConnected) {
-        throw new Error('Нет подключенных Bluetooth устройств');
+      if (!wifiService.isConnected) {
+        throw new Error('Нет подключенных Wi-Fi устройств');
       }
-      const deviceId = bluetoothClassicService.getConnectedDeviceId();
+      const deviceId = wifiService.getConnectedDeviceId();
       if (!deviceId) {
         throw new Error('Не удалось получить ID устройства');
       }
-      const weight = await bluetoothClassicService.readWeightData();
+      const weight = await wifiService.readWeightData();
       if (weight === null) {
         return [];
       }
       return [{
-        id: `${Date.now()}-classic-${deviceId.slice(0, 8)}`,
-        name: `Bluetooth Весы`,
+        id: `${Date.now()}-wifi-${deviceId.slice(0, 8)}`,
+        name: `Wi-Fi Весы`,
         weight,
         date: new Date().toISOString(),
         status: determineStatus(weight),
@@ -58,17 +58,17 @@ export const subscribeToUpdates = (
 
   switch (source) {
     case 'bluetooth': {
-      const deviceId = bluetoothClassicService.getConnectedDeviceId();
+      const deviceId = wifiService.getConnectedDeviceId();
       if (!deviceId) {
         return () => {};
       }
-      // Подписываемся на обновления через Bluetooth Classic callback
-      bluetoothClassicService.setCallbacks({
+      // Подписываемся на обновления через Wi-Fi callback
+      wifiService.setCallbacks({
         onDataReceived: (rawData: string, weight: number | null) => {
           if (weight !== null) {
             callback({
-              id: `${Date.now()}-classic-${deviceId.slice(0, 8)}`,
-              name: `Bluetooth Весы`,
+              id: `${Date.now()}-wifi-${deviceId.slice(0, 8)}`,
+              name: `Wi-Fi Весы`,
               weight,
               date: new Date().toISOString(),
               status: determineStatus(weight),

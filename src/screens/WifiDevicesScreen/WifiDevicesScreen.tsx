@@ -14,7 +14,7 @@ import { useApp } from '../../store/AppContext';
 import { getTheme } from '../../theme';
 import { ScaleDevice } from '../../domain/entities/ScaleDevice';
 
-export const BluetoothDeviceListScreen: React.FC = () => {
+export const WifiDevicesScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const app = useApp();
@@ -53,14 +53,6 @@ export const BluetoothDeviceListScreen: React.FC = () => {
   // Проверка подключено ли устройство
   const isConnected = (id: string) => connectedDeviceId === id;
 
-  // Цвет RSSI
-  const rssiColor = (rssi?: number) => {
-    if (!rssi) return theme.textTertiary;
-    if (rssi > -60) return theme.success;
-    if (rssi > -80) return theme.warning;
-    return theme.error;
-  };
-
   // Рендер элемента списка
   const renderDeviceItem = ({ item }: { item: ScaleDevice }) => (
     <TouchableOpacity
@@ -78,13 +70,13 @@ export const BluetoothDeviceListScreen: React.FC = () => {
     >
       <View style={styles.deviceInfo}>
         <Text style={[styles.deviceName, { color: theme.text }]} numberOfLines={1}>
-          {item.name || 'Unnamed Device'}
+          {item.name || 'Неизвестное устройство'}
         </Text>
         <Text style={[styles.deviceId, { color: theme.textTertiary }]} numberOfLines={1}>
-          {item.id}
+          {item.id}{item.wifiPort ? `:${item.wifiPort}` : ':8080'}
         </Text>
         {item.rssi !== null && (
-          <Text style={[styles.rssiText, { color: rssiColor(item.rssi ?? undefined) }]}>
+          <Text style={[styles.rssiText, { color: statusColor(item.rssi ?? undefined) }]}>
             Signal: {item.rssi} dBm
           </Text>
         )}
@@ -132,7 +124,7 @@ export const BluetoothDeviceListScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Ошибка Bluetooth */}
+      {/* Ошибка подключения */}
       {bleError && (
         <View style={[styles.errorBanner, { backgroundColor: theme.error + '15', borderColor: theme.error + '30', margin: 12, padding: 12, borderRadius: 10, borderWidth: 1 }]}>
           <Text style={[styles.errorBannerText, { color: theme.error }]} numberOfLines={3}>
@@ -170,7 +162,7 @@ export const BluetoothDeviceListScreen: React.FC = () => {
                 Устройства не найдены
               </Text>
               <Text style={[styles.emptySubtext, { color: theme.textTertiary }]}>
-                Нажмите "Поиск" для сканирования Bluetooth устройств
+                Подключите телефон к Wi-Fi сети ESP8266 и введите IP-адрес в настройках (по умолчанию 192.168.4.1)
               </Text>
             </View>
           ) : null

@@ -21,7 +21,7 @@ import {
   logger,
 } from '../data/database/Database';
 import { ProtocolParser } from '../data/parsing/ProtocolParser';
-import { bluetoothClassicService } from '../data/bluetooth/BluetoothClassicService';
+import { wifiService } from '../data/wifi/WifiService';
 import { parseAsciiData } from '../utils/asciiParser';
 import { settingsReducer, initialSettingsState } from './settingsStore';
 import { scaleReducer, initialScaleState, ConnectionStatus } from './scaleStore';
@@ -169,16 +169,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // ====== Bluetooth Classic Callbacks Setup (один раз при монтировании) ======
   useEffect(() => {
-    bluetoothClassicService.setCallbacks({
+    wifiService.setCallbacks({
       onDeviceFound: (device: any) => {
         try {
           const scaleDevice: ScaleDevice = {
             id: device.id,
             name: device.name || 'Неизвестное устройство',
-            type: 'classic',
+            type: 'wifi',
             isConnected: false,
             isFavorite: false,
             rssi: device.rssi || undefined,
+            wifiPort: device.port || 8080,
           };
 
           // Дедупликация: проверяем, нет ли уже такого устройства
@@ -198,11 +199,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const scaleDevice: ScaleDevice = {
             id: device.id,
             name: device.name || 'Неизвестное устройство',
-            type: 'classic',
+            type: 'wifi',
             isConnected: true,
             isFavorite: false,
             lastConnected: Date.now(),
             rssi: device.rssi || undefined,
+            wifiPort: device.port || 8080,
           };
           deviceRepo.save(scaleDevice).catch(() => {});
           dispatchScale({ type: 'SET_CONNECTED_DEVICE', device: scaleDevice });
@@ -226,7 +228,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         try {
           dispatchScale({ type: 'SET_LAST_RAW_DATA', data: rawData });
 
-          // Парсим вес из ASCII данных (CSR BC417)
+          // Парсим вес из ASCII данных (Wi-Fi весы)
           const parsed = parseAsciiData(rawData);
           if (parsed.success && parsed.weight !== null && parsed.weight > 0) {
             dispatchScale({ type: 'SET_CURRENT_WEIGHT', weight: parsed.weight });
@@ -265,7 +267,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           dispatchScale({ type: 'SET_LAST_ERROR', error });
           logger.error('connection', error);
           // Показываем ошибку пользователю
-          showErrorAlert('Ошибка Bluetooth', error);
+          showErrorAlert('Ошибка подключения', error);
         } catch (err) {
           console.error('[AppContext] onError error:', err);
         }
@@ -274,35 +276,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
     // Очистка при размонтировании
     return () => {
-      bluetoothClassicService.destroy();
+      wifiService.destroy();
     };
   }, []);
 
   // ====== Scan ======
-  const scanDevices = useCallback(async (nameFilter?: string) => {
+  // Сетевое сканирование в RN недоступно — показываем сохранённые устройства
+  const scanDevices = useCallback(async (_nameFilter?: string) => {
     dispatchScale({ type: 'SET_IS_SCANNING', scanning: true });
-    // Clear previous results
     dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: [] });
-    await logger.info('connection', 'Поиск Bluetooth-устройств...');
+    await logger.info('connection', 'Загрузка сохранённых Wi-Fi устройств...');
 
     try {
-      const success = await bluetoothClassicService.startScan();
-      if (!success) {
-        // Fallback: show saved devices
-        const saved = await deviceRepo.getAll();
-        dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: saved });
-        showErrorAlert(
-          'Ошибка сканирования',
-          'Не удалось запустить сканирование. Проверьте разрешения Bluetooth и геолокации.'
-        );
+      const saved = await deviceRepo.getAll();
+      dispatchScale({ type: 'SET_AVAILABLE_DEVICES', devices: saved });
+
+      if (saved.length === 0) {
+        dispatchScale({
+          type: 'SET_LAST_ERROR',
+          error: 'Нет сохранённых устройств. Подключите телефон к Wi-Fi сети ESP8266 и введите IP-адрес в настройках.',
+        });
       }
     } catch (err: any) {
-      dispatchScale({ type: 'SET_LAST_ERROR', error: err.message || 'Неизвестная ошибка сканирования' });
-      showErrorAlert('Ошибка сканирования', err.message || 'Не удалось найти устройства');
+      dispatchScale({ type: 'SET_LAST_ERROR', error: err.message || 'Неизвестная ошибка' });
     } finally {
       dispatchScale({ type: 'SET_IS_SCANNING', scanning: false });
     }
-  }, [showErrorAlert]);
+  }, []);
 
   // ====== Connect ======
   const connectDevice = useCallback(async (device: ScaleDevice) => {
@@ -317,7 +317,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       // Если нашли - передаём реальное устройство, иначе используем переданное
       const deviceToConnect = foundDevice || device;
 
-      const success = await bluetoothClassicService.connect(deviceToConnect as any);
+      const success = await wifiService.connect(deviceToConnect as any);
       if (!success) {
         dispatchScale({ type: 'SET_CONNECTION_STATUS', status: 'error' });
         const errorMsg = 'Не удалось подключиться к устройству';
@@ -342,7 +342,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       await deviceRepo.updateConnectionStatus(device.id, false).catch(() => {});
     }
     try {
-      await bluetoothClassicService.disconnect();
+      await wifiService.disconnect();
       weightBufferRef.current = [];
       stableStartTimeRef.current = null;
     } catch (err: any) {

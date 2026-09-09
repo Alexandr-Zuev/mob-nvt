@@ -22,7 +22,7 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
     notifications: true,
     unit: 'kg',
     dataSource: 'mock', // По умолчанию используем mock данные
-    bluetoothDeviceId: undefined,
+    wifiDeviceId: undefined,
   });
 
   const updateSettings = (newSettings: Partial<AppSettings>) => {

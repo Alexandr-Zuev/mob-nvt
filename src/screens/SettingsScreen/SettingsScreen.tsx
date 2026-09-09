@@ -25,7 +25,8 @@ export const SettingsScreen: React.FC = () => {
   const [stabilityDelta, setStabilityDelta] = useState(String(s.stabilityDelta));
   const [stabilityTime, setStabilityTime] = useState(String(s.stabilityTime));
   const [autoSaveInterval, setAutoSaveInterval] = useState(String(s.autoSaveInterval));
-  const [bluetoothFilter, setBluetoothFilter] = useState(s.bluetoothFilter);
+  const [wifiIp, setWifiIp] = useState(s.wifiIp);
+  const [wifiPort, setWifiPort] = useState(String(s.wifiPort));
   const [connectionTimeout, setConnectionTimeout] = useState(String(s.connectionTimeout));
   const [savedDevices, setSavedDevices] = useState<ScaleDevice[]>([]);
 
@@ -34,7 +35,8 @@ export const SettingsScreen: React.FC = () => {
     setStabilityDelta(String(s.stabilityDelta));
     setStabilityTime(String(s.stabilityTime));
     setAutoSaveInterval(String(s.autoSaveInterval));
-    setBluetoothFilter(s.bluetoothFilter);
+    setWifiIp(s.wifiIp);
+    setWifiPort(String(s.wifiPort));
     setConnectionTimeout(String(s.connectionTimeout));
   }, [s]);
 
@@ -59,8 +61,27 @@ export const SettingsScreen: React.FC = () => {
   };
 
   const handleScan = async () => {
-    navigation.navigate('BluetoothDeviceList');
+    navigation.navigate('WifiDeviceList');
   };
+
+  const handleConnectByIp = async () => {
+    const ip = wifiIp.trim();
+    if (!ip) return;
+    const port = parseInt(wifiPort) || 80;
+    const device: ScaleDevice = {
+      id: ip,
+      name: `ESP8266 (${ip})`,
+      type: 'wifi',
+      isConnected: false,
+      isFavorite: false,
+      wifiIp: ip,
+      wifiPort: port,
+    };
+    await app.saveDevice(device);
+    await app.connectDevice(device);
+    loadData();
+  };
+
   const handleConnect = async (device: ScaleDevice) => { await app.connectDevice(device); };
 
   const rssiColor = (rssi?: number) => {
@@ -96,7 +117,7 @@ export const SettingsScreen: React.FC = () => {
           savedDevices.map((device) => (
             <View key={device.id} style={[styles.deviceRow, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               <View style={styles.deviceRowLeft}>
-                <Text style={{ fontSize: 14, marginRight: 10, opacity: 0.5 }}>B</Text>
+                <Text style={{ fontSize: 14, marginRight: 10, opacity: 0.5 }}>W</Text>
                 <View>
                   <Text style={[styles.deviceName, { color: theme.text }]} numberOfLines={1}>{device.name}</Text>
                   <Text style={[styles.deviceId, { color: theme.textTertiary }]} numberOfLines={1}>{device.id}</Text>
@@ -111,6 +132,27 @@ export const SettingsScreen: React.FC = () => {
             </View>
           ))
         )}
+      </Section>
+
+      <Section title="Подключение" theme={theme}>
+        <SettingRow label="IP-адрес" theme={theme}>
+          <TextInput style={[styles.wifiInput, { color: theme.text, borderColor: theme.border }]} value={wifiIp} onChangeText={setWifiIp} onBlur={() => app.updateSettings({ wifiIp })} placeholder="192.168.4.1" placeholderTextColor={theme.textTertiary} autoCapitalize="none" keyboardType="numbers-and-punctuation" />
+        </SettingRow>
+        <SettingRow label="Порт" theme={theme}>
+          <TextInput style={[styles.numInput, { color: theme.text, borderColor: theme.border }]} value={wifiPort} onChangeText={setWifiPort} onBlur={() => app.updateSettings({ wifiPort: parseInt(wifiPort) || 80 })} keyboardType="numeric" />
+        </SettingRow>
+        <TouchableOpacity
+          style={[styles.connectIpBtn, { backgroundColor: theme.accent }]}
+          onPress={handleConnectByIp}
+          disabled={app.connectionStatus === 'connecting' || !wifiIp}
+        >
+          <Text style={styles.connectIpBtnText}>
+            {app.connectionStatus === 'connecting' ? 'Подключение...' : 'Подключиться'}
+          </Text>
+        </TouchableOpacity>
+        <Text style={[styles.connectHint, { color: theme.textTertiary }]}>
+          ESP8266: подключите телефон к Wi-Fi сети весов (AP: IP 192.168.4.1) или к общей сети (STA)
+        </Text>
       </Section>
 
       <Section title="Взвешивание" theme={theme}>
@@ -218,11 +260,15 @@ const styles = StyleSheet.create({
   smallToggle: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 6 },
   smallToggleText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
   numInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, fontSize: 15, width: 64, textAlign: 'center' },
+  wifiInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, fontSize: 15, width: 160 },
   textInput: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, fontSize: 15, width: 160 },
   devicesHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   devicesCount: { fontSize: 13, fontWeight: '500' },
   scanBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8 },
   scanBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  connectIpBtn: { marginTop: 12, paddingVertical: 12, borderRadius: 10, alignItems: 'center' },
+  connectIpBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  connectHint: { fontSize: 12, marginTop: 8, lineHeight: 16 },
   emptyText: { fontSize: 14, fontStyle: 'italic', marginTop: 4 },
   deviceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 12, borderWidth: 1, marginBottom: 6 },
   deviceRowLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },

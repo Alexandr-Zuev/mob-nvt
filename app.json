@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "NV Взвешивание",
-    "slug": "weighing-journal",
+    "slug": "mob-nvt",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/logo1.png",
@@ -23,7 +23,18 @@
         "foregroundImage": "./assets/logo1.png",
         "backgroundColor": "#0B0F1A"
       },
-      "package": "com.cargoweight.tracker"
+      "package": "com.cargoweight.tracker",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.NEARBY_WIFI_DEVICES",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -45,20 +56,13 @@
             "compileSdkVersion": 35,
             "targetSdkVersion": 35,
             "buildToolsVersion": "35.0.0",
-            "usesPermission": [
-              "android.permission.BLUETOOTH",
-              "android.permission.BLUETOOTH_ADMIN",
-              "android.permission.BLUETOOTH_SCAN",
-              "android.permission.BLUETOOTH_CONNECT",
-              "android.permission.ACCESS_FINE_LOCATION",
-              "android.permission.ACCESS_COARSE_LOCATION"
-            ]
+            "usesCleartextTraffic": true
           },
           "ios": {
             "infoPlist": {
-              "NSBluetoothAlwaysUsageDescription": "Приложение использует Bluetooth для подключения к весам.",
-              "NSBluetoothPeripheralUsageDescription": "Приложению нужен Bluetooth для передачи данных с весов.",
-              "NSLocationWhenInUseUsageDescription": "Приложению нужен доступ к геолокации для сканирования BLE-устройств."
+              "NSAppTransportSecurity": {
+                "NSAllowsArbitraryLoads": true
+              }
             }
           }
         }
@@ -66,9 +70,9 @@
     ],
     "extra": {
       "eas": {
-        "projectId": "e32c328e-d184-47ac-8bfe-8953290ce1ee"
+        "projectId": "15621b29-103a-4b50-90de-dc2558a8951b"
       }
     },
-    "owner": "alex_zuev"
+    "owner": "comp226_d"
   }
 }

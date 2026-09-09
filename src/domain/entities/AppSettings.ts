@@ -5,7 +5,8 @@ export interface AppSettings {
   fontSize: 'small' | 'medium' | 'large';
 
   connectionTimeout: number;
-  bluetoothFilter: string;
+  wifiIp: string;
+  wifiPort: number;
   autoReconnect: boolean;
 
   stabilityDelta: number;
@@ -30,7 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 'medium',
 
   connectionTimeout: 10,
-  bluetoothFilter: '',
+  wifiIp: '192.168.4.1',
+  wifiPort: 80,
   autoReconnect: true,
 
   stabilityDelta: 0.1,

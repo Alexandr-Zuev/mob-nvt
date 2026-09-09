@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -7,6 +7,10 @@ import { AppNavigator } from './src/navigation/AppNavigator';
 import { AppProvider } from './src/store/AppContext';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider as PaperProvider } from 'react-native-paper';
+import {
+  requestAppPermissions,
+  showPermissionSettingsDialog,
+} from './src/utils/appPermissions';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -64,7 +68,21 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
 
 // ====== App ======
 
+/** Requests all runtime permissions once at startup */
+function useStartupPermissions() {
+  useEffect(() => {
+    (async () => {
+      const granted = await requestAppPermissions();
+      if (!granted) {
+        showPermissionSettingsDialog();
+      }
+    })();
+  }, []);
+}
+
 export default function App() {
+  useStartupPermissions();
+
   return (
     <AppErrorBoundary>
       <SafeAreaProvider>
